@@ -6,6 +6,11 @@
  */
 
 #include "eventdatavisitor.h"
+#include "incidenceflags.h"
+#include "taskregistry.h"
+
+#include <KCalendarCore/Calendar>
+#include <KCalendarCore/Todo>
 #include "pimdatasource.h"
 #include "pimeventsplugin_debug.h"
 
@@ -83,10 +88,28 @@ BaseEventDataVisitor::explodeIncidenceOccurences(const CalendarEvents::EventData
 
     const qint64 duration = ed.startDateTime().secsTo(ed.endDateTime());
 
+    // Occurrences that have an exception (an incidence with the same UID and
+    // a RECURRENCE-ID) are replaced by that exception, which is listed on its
+    // own; showing both would duplicate the occurrence.
+    const KCalendarCore::Incidence::List exceptions = mDataSource->calendar() ? mDataSource->calendar()->instances(incidence) : KCalendarCore::Incidence::List();
+    const auto isOverridden = [&exceptions, &incidence](const QDateTime &occurrence) {
+        for (const auto &exception : exceptions) {
+            const QDateTime recurrenceId = exception->recurrenceId();
+            if (incidence->allDay() ? recurrenceId.date() == occurrence.date() : recurrenceId == occurrence) {
+                return true;
+            }
+        }
+        return false;
+    };
+
     QDateTime rec(mStart.addDays(-1), QTime(0, 0, 0));
     rec = incidence->recurrence()->getNextDateTime(rec);
     QList<CalendarEvents::EventData> results;
     while (rec.isValid() && rec.date() <= mEnd) {
+        if (isOverridden(rec)) {
+            rec = incidence->recurrence()->getNextDateTime(rec);
+            continue;
+        }
         CalendarEvents::EventData copy = ed;
         QDateTime dt;
         if (incidence->allDay()) {
@@ -97,6 +120,13 @@ BaseEventDataVisitor::explodeIncidenceOccurences(const CalendarEvents::EventData
         copy.setStartDateTime(dt);
         copy.setEndDateTime(dt.addSecs(duration));
         copy.setUid(generateUid(incidence, rec));
+        if (!copy.title().isEmpty()) {
+            TaskRegistry::insert(copy.title(),
+                                 copy.endDateTime(),
+                                 mDataSource->akonadiIdForIncidence(incidence),
+                                 incidence->type() == KCalendarCore::IncidenceBase::TypeTodo ? TaskRegistry::Task : TaskRegistry::Event,
+                                 incidence->recurs());
+        }
 
         results.push_back(copy);
 
@@ -123,6 +153,33 @@ bool EventDataVisitor::visit(const KCalendarCore::Incidence::Ptr &incidence, Cal
 {
     CalendarEvents::EventData data = incidenceData(incidence);
     data.setEventType(type);
+    if (incidence->type() == KCalendarCore::IncidenceBase::TypeTodo) {
+        // A task is listed on its due date only, a recurring one on the due
+        // date of its current occurrence: its future occurrences and the days
+        // between start and due date would fill every cell of the month.
+        const auto todo = incidence.staticCast<KCalendarCore::Todo>();
+        if (todo->hasDueDate() && todo->recurs()) {
+            // Servers (Google Tasks) often keep the first due date of a
+            // recurring task; list it on its next occurrence from today on.
+            const QDateTime fromToday(QDate::currentDate(), QTime(0, 0), QTimeZone::LocalTime);
+            const QDateTime occurrence = todo->recurrence()->getNextDateTime(fromToday.addSecs(-1));
+            if (occurrence.isValid()) {
+                const QDateTime due = todo->hasStartDate() ? occurrence.addSecs(todo->dtStart().secsTo(todo->dtDue(true))) : occurrence;
+                if (due > todo->dtDue()) {
+                    data.setEndDateTime(due.toLocalTime());
+                    TaskRegistry::insert(data.title(), data.endDateTime(), mDataSource->akonadiIdForIncidence(incidence), TaskRegistry::Task, true);
+                }
+            }
+        }
+        if (todo->hasDueDate()) {
+            data.setStartDateTime(data.endDateTime());
+        }
+        if (isInRange(data.startDateTime().date(), data.endDateTime().date())) {
+            insertResult(data);
+            return true;
+        }
+        return false;
+    }
     if (incidence->recurs()) {
         bool ok = false;
         const auto list = explodeIncidenceOccurences(data, incidence, ok);
@@ -138,6 +195,18 @@ bool EventDataVisitor::visit(const KCalendarCore::Incidence::Ptr &incidence, Cal
     }
 
     return false;
+}
+
+void EventDataVisitor::addOverdue(const KCalendarCore::Todo::Ptr &todo, QDate today)
+{
+    const QString uid = generateUid(todo);
+    if (uid.isEmpty()) {
+        return;
+    }
+    CalendarEvents::EventData data = incidenceData(todo);
+    data.setEventType(CalendarEvents::EventData::Todo);
+    data.setUid(uid + QLatin1String("-overdue"));
+    mResults.insert(today, data);
 }
 
 bool EventDataVisitor::visit(const KCalendarCore::Event::Ptr &event)
@@ -170,14 +239,30 @@ void EventDataVisitor::insertResult(const CalendarEvents::EventData &result)
 CalendarEvents::EventData EventDataVisitor::incidenceData(const KCalendarCore::Incidence::Ptr &incidence) const
 {
     CalendarEvents::EventData data;
-    data.setTitle(incidence->summary());
+    // A subtask (RELATED-TO) is shown as "Parent › Subtask"; a cancelled
+    // entry loses its "cancelled" prefix, as the clock strikes it through.
+    QString title = IncidenceFlags::titleWithoutCancelledPrefix(incidence->summary());
+    const QString parentUid = incidence->relatedTo();
+    if (!parentUid.isEmpty() && mDataSource->calendar()) {
+        if (const auto parent = mDataSource->calendar()->incidence(parentUid)) {
+            title = parent->summary() + QStringLiteral(" › ") + title;
+        }
+    }
+    data.setTitle(title);
     data.setDescription(incidence->description());
     data.setIsAllDay(incidence->allDay());
-    data.setIsMinor(false);
+    // Minor: shown dimmed and struck through by the clock, and not counted as
+    // an event in the month grid.
+    data.setIsMinor(IncidenceFlags::isCancelled(incidence) || IncidenceFlags::isCompletedTodo(incidence));
     data.setUid(generateUid(incidence));
     data.setStartDateTime(incidence->dtStart().toLocalTime());
     data.setEndDateTime(incidence->dateTime(KCalendarCore::Incidence::RoleEnd).toLocalTime());
     data.setEventColor(mDataSource->calendarColorForIncidence(incidence));
+    TaskRegistry::insert(data.title(),
+                         data.endDateTime(),
+                         mDataSource->akonadiIdForIncidence(incidence),
+                         incidence->type() == KCalendarCore::IncidenceBase::TypeTodo ? TaskRegistry::Task : TaskRegistry::Event,
+                                 incidence->recurs());
     return data;
 }
 
@@ -203,7 +288,8 @@ bool EventDataIdVisitor::visit(const KCalendarCore::Todo::Ptr &todo)
 
 bool EventDataIdVisitor::visit(const KCalendarCore::Incidence::Ptr &incidence)
 {
-    if (incidence->recurs()) {
+    // Tasks are listed once (see EventDataVisitor::visit), recurring or not.
+    if (incidence->recurs() && incidence->type() != KCalendarCore::IncidenceBase::TypeTodo) {
         CalendarEvents::EventData ed;
         bool ok = false;
         const auto list = explodeIncidenceOccurences(ed, incidence, ok);
@@ -212,9 +298,25 @@ bool EventDataIdVisitor::visit(const KCalendarCore::Incidence::Ptr &incidence)
                 mResults.push_back(data.uid());
             }
         }
+        if (incidence->type() == KCalendarCore::IncidenceBase::TypeTodo) {
+            const QString overdue = overdueUid(incidence);
+            if (!overdue.isEmpty()) {
+                mResults.push_back(overdue);
+                ok = true;
+            }
+        }
         return ok;
     } else {
-        mResults.push_back(generateUid(incidence, incidence->recurrenceId()));
+        // Same UID as EventDataVisitor gives a non-recurring incidence (an
+        // exception included), so the clock can match it on removal.
+        mResults.push_back(generateUid(incidence));
+    }
+    if (incidence->type() == KCalendarCore::IncidenceBase::TypeTodo) {
+        // Its copy on today, if it was listed as overdue (harmless otherwise).
+        const QString overdue = overdueUid(incidence);
+        if (!overdue.isEmpty()) {
+            mResults.push_back(overdue);
+        }
     }
     return true;
 }

@@ -8,32 +8,34 @@ endif()
 ecm_qt_declare_logging_category(loggingcategory_SRCS
     HEADER pimeventsplugin_debug.h
     IDENTIFIER PIMEVENTSPLUGIN_LOG
-    CATEGORY_NAME org.kde.pim.pimeventsplugin
-    DESCRIPTION "kdepim-addons (Plasma calendar plugin)"
-    OLD_CATEGORY_NAMES log_pimeventsplugin
-    EXPORT KDEPIMADDONS
+    CATEGORY_NAME org.kde.pim.pimeventsreimagined
+    DEFAULT_SEVERITY Info
+    DESCRIPTION "Calendar Events Reimagined (Plasma calendar plugin)"
 )
 
-kcoreaddons_add_plugin(pimevents INSTALL_NAMESPACE plasmacalendarplugins)
-target_sources(pimevents PRIVATE
+kcoreaddons_add_plugin(pimeventsreimagined INSTALL_NAMESPACE plasmacalendarplugins)
+target_sources(pimeventsreimagined PRIVATE
     pimeventsplugin.cpp
     akonadipimdatasource.cpp
     eventdatavisitor.cpp
     settingschangenotifier.cpp
     eventmodel.cpp
+    diagnostics.cpp
+    demopimdatasource.cpp
     ${loggingcategory_SRCS}
     pimeventsplugin.h
     akonadipimdatasource.h
     eventdatavisitor.h
     settingschangenotifier.h
     eventmodel.h
+    diagnostics.h
 )
 
 if(COMPILE_WITH_UNITY_CMAKE_SUPPORT)
-    set_target_properties(pimevents PROPERTIES UNITY_BUILD ON)
+    set_target_properties(pimeventsreimagined PROPERTIES UNITY_BUILD ON)
 endif()
 
-target_link_libraries(pimevents
+target_link_libraries(pimeventsreimagined
     Qt::Core
     KPim6::AkonadiCore
     KPim6::AkonadiCalendar
@@ -47,32 +49,38 @@ target_link_libraries(pimevents
 
 ######################### NEXT TARGET #######################33
 
-add_library(pimcalendarsplugin SHARED)
+add_library(pimcalendarsreimaginedplugin SHARED)
 
-target_sources(pimcalendarsplugin PRIVATE
+target_sources(pimcalendarsreimaginedplugin PRIVATE
     pimcalendarsplugin.cpp
     pimcalendarsmodel.cpp
     settingschangenotifier.cpp
+    taskactions.cpp
+    diagnostics.cpp
     ${loggingcategory_SRCS}
     pimcalendarsmodel.h
     settingschangenotifier.h
+    taskactions.h
+    taskregistry.h
+    itemedits.h
 )
-target_link_libraries(pimcalendarsplugin
+target_link_libraries(pimcalendarsreimaginedplugin
     Qt::Core
     Qt::Qml
     KPim6::AkonadiCore
+    KPim6::AkonadiCalendar
     KF6::CalendarCore
     KF6::ConfigCore
 )
 if(COMPILE_WITH_UNITY_CMAKE_SUPPORT)
-    set_target_properties(pimcalendarsplugin PROPERTIES UNITY_BUILD ON)
+    set_target_properties(pimcalendarsreimaginedplugin PROPERTIES UNITY_BUILD ON)
 endif()
-install(TARGETS pimcalendarsplugin
-    DESTINATION ${KDE_INSTALL_QMLDIR}/org/kde/plasma/PimCalendars
+install(TARGETS pimcalendarsreimaginedplugin
+    DESTINATION ${KDE_INSTALL_QMLDIR}/org/kde/plasma/PimCalendarsReimagined
 )
 install(FILES qmldir
-    DESTINATION ${KDE_INSTALL_QMLDIR}/org/kde/plasma/PimCalendars
+    DESTINATION ${KDE_INSTALL_QMLDIR}/org/kde/plasma/PimCalendarsReimagined
 )
 install(FILES PimEventsConfig.qml
-    DESTINATION ${KDE_INSTALL_PLUGINDIR}/plasmacalendarplugins/pimevents
+    DESTINATION ${KDE_INSTALL_PLUGINDIR}/plasmacalendarplugins/pimeventsreimagined
 )

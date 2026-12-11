@@ -7,7 +7,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
-import org.kde.plasma.PimCalendars
+import org.kde.plasma.PimCalendarsReimagined
 import org.kde.kirigamiaddons.delegates as Delegates
 import org.kde.kitemmodels
 import org.kde.kirigami as Kirigami
@@ -20,6 +20,68 @@ KCMUtils.ScrollViewKCM {
 
     function saveConfig() {
         calendarModel.saveConfig();
+    }
+
+    header: Kirigami.FormLayout {
+        RowLayout {
+            Kirigami.FormData.label: i18nc("@label:spinbox", "Overdue tasks:")
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.SpinBox {
+                id: overdueDaysSpinBox
+                from: 0
+                to: 365
+                value: calendarModel.overdueDays
+                Accessible.name: i18nc("@label:spinbox", "Days overdue tasks stay on today's list")
+                onValueModified: {
+                    calendarModel.overdueDays = value;
+                    pimEventsConfig.configurationChanged();
+                }
+            }
+            QQC2.Label {
+                text: i18nc("@label after a number of days", "days on today's list")
+            }
+        }
+        QQC2.ComboBox {
+            id: dayViewCombo
+            Kirigami.FormData.label: i18nc("@label:listbox", "Day opens as:")
+            textRole: "text"
+            valueRole: "value"
+            model: [
+                { text: i18nc("@item:inlistbox day panel view", "List"), value: "list" },
+                { text: i18nc("@item:inlistbox day panel view", "Timeline"), value: "timeline" },
+            ]
+            Component.onCompleted: currentIndex = indexOfValue(calendarModel.dayView)
+            onActivated: {
+                calendarModel.dayView = currentValue;
+                pimEventsConfig.configurationChanged();
+            }
+        }
+        QQC2.CheckBox {
+            Kirigami.FormData.label: i18nc("@label", "Month:")
+            text: i18nc("@option:check", "Dim recurring meetings")
+            checked: calendarModel.muteRecurring
+            onToggled: {
+                calendarModel.muteRecurring = checked;
+                pimEventsConfig.configurationChanged();
+            }
+        }
+        QQC2.CheckBox {
+            Kirigami.FormData.label: i18nc("@label", "Today:")
+            text: i18nc("@option:check", "Show the next meeting and open tasks")
+            checked: calendarModel.showNext
+            onToggled: {
+                calendarModel.showNext = checked;
+                pimEventsConfig.configurationChanged();
+            }
+        }
+        QQC2.Label {
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+            wrapMode: Text.Wrap
+            font: Kirigami.Theme.smallFont
+            opacity: 0.7
+            text: i18nc("@info", "Open tasks due at most this many days ago are listed under today. 0 turns this off.")
+        }
     }
 
     view: ListView {

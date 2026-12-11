@@ -11,7 +11,7 @@
 #include <QCoreApplication>
 #include <QVariant>
 
-#define APP_PROPERTY_NAME "PIMEventsPluginSettingsChangeNotifier"
+#define APP_PROPERTY_NAME "PIMEventsReimaginedSettingsChangeNotifier"
 
 SettingsChangeNotifier *SettingsChangeNotifier::self()
 {

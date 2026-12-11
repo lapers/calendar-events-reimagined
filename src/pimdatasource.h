@@ -22,4 +22,13 @@ public:
     virtual KCalendarCore::Calendar *calendar() const = 0;
     virtual qint64 akonadiIdForIncidence(const KCalendarCore::Incidence::Ptr &incidence) const = 0;
     virtual QString calendarColorForIncidence(const KCalendarCore::Incidence::Ptr &incidence) const = 0;
+
+    /// Open tasks overdue by at most this many days are also listed on
+    /// today; 0 turns this off. Setting [PIMEventsPlugin] overdueDays.
+    virtual int overdueDays() const
+    {
+        return DefaultOverdueDays;
+    }
+
+    static constexpr int DefaultOverdueDays = 7;
 };

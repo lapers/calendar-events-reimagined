@@ -45,6 +45,64 @@ PimCalendarsModel::PimCalendarsModel(QObject *parent)
     auto group = config->group(QStringLiteral("PIMEventsPlugin"));
     const auto enabledCalendarIds = group.readEntry(QStringLiteral("calendars"), QList<qint64>());
     mEnabledCalendars = QSet<qint64>(enabledCalendarIds.begin(), enabledCalendarIds.end());
+    mOverdueDays = qMax(0, group.readEntry(QStringLiteral("overdueDays"), 7));
+    mDayView = group.readEntry(QStringLiteral("dayView"), QStringLiteral("list")) == QLatin1String("timeline") ? QStringLiteral("timeline") : QStringLiteral("list");
+    mMuteRecurring = group.readEntry(QStringLiteral("muteRecurring"), true);
+    mShowNext = group.readEntry(QStringLiteral("showNext"), false);
+}
+
+bool PimCalendarsModel::muteRecurring() const
+{
+    return mMuteRecurring;
+}
+
+void PimCalendarsModel::setMuteRecurring(bool mute)
+{
+    if (mute != mMuteRecurring) {
+        mMuteRecurring = mute;
+        Q_EMIT muteRecurringChanged();
+    }
+}
+
+bool PimCalendarsModel::showNext() const
+{
+    return mShowNext;
+}
+
+void PimCalendarsModel::setShowNext(bool show)
+{
+    if (show != mShowNext) {
+        mShowNext = show;
+        Q_EMIT showNextChanged();
+    }
+}
+
+QString PimCalendarsModel::dayView() const
+{
+    return mDayView;
+}
+
+void PimCalendarsModel::setDayView(const QString &view)
+{
+    const QString value = view == QLatin1String("timeline") ? QStringLiteral("timeline") : QStringLiteral("list");
+    if (value != mDayView) {
+        mDayView = value;
+        Q_EMIT dayViewChanged();
+    }
+}
+
+int PimCalendarsModel::overdueDays() const
+{
+    return mOverdueDays;
+}
+
+void PimCalendarsModel::setOverdueDays(int days)
+{
+    days = qBound(0, days, 365);
+    if (days != mOverdueDays) {
+        mOverdueDays = days;
+        Q_EMIT overdueDaysChanged();
+    }
 }
 
 PimCalendarsModel::~PimCalendarsModel() = default;
@@ -88,6 +146,7 @@ QVariant PimCalendarsModel::data(const QModelIndex &index, int role) const
     case IconNameRole: {
         const auto attr = col.attribute<Akonadi::EntityDisplayAttribute>();
         const QString icon = attr ? attr->iconName() : QString();
+        return icon;
     }
     default:
         return {};
@@ -118,8 +177,29 @@ void PimCalendarsModel::saveConfig()
     std::sort(savedList.begin(), savedList.end());
     std::sort(currentList.begin(), currentList.end());
 
+    bool changed = false;
     if (currentList != savedList) {
         group.writeEntry("calendars", currentList);
+        changed = true;
+    }
+    if (group.readEntry("overdueDays", 7) != mOverdueDays) {
+        group.writeEntry("overdueDays", mOverdueDays);
+        changed = true;
+    }
+    if (group.readEntry("dayView", QStringLiteral("list")) != mDayView) {
+        group.writeEntry("dayView", mDayView);
+        changed = true;
+    }
+    if (group.readEntry("muteRecurring", true) != mMuteRecurring) {
+        group.writeEntry("muteRecurring", mMuteRecurring);
+        changed = true;
+    }
+    if (group.readEntry("showNext", false) != mShowNext) {
+        group.writeEntry("showNext", mShowNext);
+        changed = true;
+    }
+    if (changed) {
+        config->sync();
         SettingsChangeNotifier::self()->notifySettingsChanged();
     }
 }

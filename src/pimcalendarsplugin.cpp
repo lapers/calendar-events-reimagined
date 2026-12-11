@@ -9,6 +9,7 @@
 #include <QQmlExtensionPlugin>
 
 #include "pimcalendarsmodel.h"
+#include "taskactions.h"
 
 class PimCalendarsPlugin : public QQmlExtensionPlugin
 {
@@ -19,6 +20,7 @@ public:
     void registerTypes(const char *uri) override
     {
         qmlRegisterType<PimCalendarsModel>(uri, 1, 0, "PimCalendarsModel");
+        qmlRegisterType<TaskActions>(uri, 1, 0, "TaskActions");
     }
 };
 

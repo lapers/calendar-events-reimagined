@@ -22,7 +22,17 @@ public:
 
     [[nodiscard]] QString calendarColorForIncidence(const KCalendarCore::Incidence::Ptr &incidence) const override;
 
+    [[nodiscard]] int overdueDays() const override
+    {
+        return mOverdueDays;
+    }
+    void setOverdueDays(int days)
+    {
+        mOverdueDays = days;
+    }
+
 private:
     QMap<KCalendarCore::Incidence::Ptr, qint64> mAkonadiIdMap;
     KCalendarCore::Calendar *mCalendar = nullptr;
+    int mOverdueDays = DefaultOverdueDays;
 };

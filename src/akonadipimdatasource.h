@@ -9,6 +9,8 @@
 
 #include "pimdatasource.h"
 #include <Akonadi/Collection>
+#include <QColor>
+#include <QHash>
 #include <QObject>
 
 class EventModel;
@@ -24,11 +26,17 @@ public:
     [[nodiscard]] qint64 akonadiIdForIncidence(const KCalendarCore::Incidence::Ptr &incidence) const override;
     [[nodiscard]] KCalendarCore::Calendar *calendar() const override;
     [[nodiscard]] QString calendarColorForIncidence(const KCalendarCore::Incidence::Ptr &incidence) const override;
+    [[nodiscard]] int overdueDays() const override;
 
 private Q_SLOTS:
     void onSettingsChanged();
 
 private:
+    [[nodiscard]] QColor colorForCollection(const Akonadi::Collection &collection) const;
+    /// Publishes the shown calendars for the clock's edit sheet (TaskRegistry).
+    void publishCalendars() const;
+
     EventModel *const mCalendar;
-    mutable QHash<Akonadi::Collection::Id, QColor> colorCache;
+    mutable QHash<Akonadi::Collection::Id, QColor> mColorCache;
+    int mOverdueDays = DefaultOverdueDays;
 };

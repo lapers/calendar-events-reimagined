@@ -44,6 +44,11 @@ public:
 
     const QMultiHash<QDate, CalendarEvents::EventData> &results() const;
 
+    /// Adds an overdue task to the list of @p today, keeping its real due
+    /// date so the clock can say since when it is overdue. It gets its own
+    /// UID (overdueUid) next to the one on its due date.
+    void addOverdue(const KCalendarCore::Todo::Ptr &todo, QDate today);
+
 protected:
     bool visit(const KCalendarCore::Event::Ptr &event) override;
     bool visit(const KCalendarCore::Todo::Ptr &todo) override;
@@ -70,6 +75,19 @@ class EventDataIdVisitor : public BaseEventDataVisitor
 {
 public:
     explicit EventDataIdVisitor(PimDataSource *dataSource, QDate start, QDate end);
+
+    /// UID of the copy of a task listed on today while it is overdue.
+    [[nodiscard]] QString overdueUid(const KCalendarCore::Incidence::Ptr &todo) const
+    {
+        const QString uid = generateUid(todo);
+        return uid.isEmpty() ? uid : uid + QLatin1String("-overdue");
+    }
+
+    /// UID of one occurrence of a recurring incidence.
+    [[nodiscard]] QString occurrenceUid(const KCalendarCore::Incidence::Ptr &incidence, const QDateTime &occurrence) const
+    {
+        return generateUid(incidence, occurrence);
+    }
 
     const QStringList &results() const;
 

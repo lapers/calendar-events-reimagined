@@ -9,13 +9,18 @@
 
 #include <CalendarEvents/CalendarEventsPlugin>
 #include <KCalendarCore/Calendar>
+#include <KCalendarCore/Todo>
+
+#include <QSet>
+
+#include <memory>
 
 namespace Akonadi
 {
 class ETMCalendar;
 }
 
-class PimDataSource;
+#include "pimdatasource.h"
 class PimEventsPlugin : public CalendarEvents::CalendarEventsPlugin, public KCalendarCore::Calendar::CalendarObserver
 {
     Q_OBJECT
@@ -37,8 +42,29 @@ public:
     // to lookup corresponding Akonadi ID in ETMCalendar
     void calendarIncidenceAboutToBeDeleted(const KCalendarCore::Incidence::Ptr &incidence) override;
 
+    /// Only for tests: the date the plugin treats as today.
+    void setTodayForTesting(QDate today)
+    {
+        mTodayOverride = today;
+    }
+
 private:
+    /// After an exception (RECURRENCE-ID) of a series was added, removes the
+    /// occurrence it replaces; after it was deleted, shows that occurrence again.
+    void updateOverriddenOccurrence(const QString &uid, const QDateTime &recurrenceId, bool exceptionAdded);
+
+    [[nodiscard]] QDate today() const;
+    /// Open, due before today and at most overdueDays() ago.
+    [[nodiscard]] bool isOverdue(const KCalendarCore::Todo::Ptr &todo) const;
+    /// Due before today within overdueDays(), whether completed or not.
+    [[nodiscard]] bool isInOverdueWindow(const KCalendarCore::Todo::Ptr &todo) const;
+    /// Removes the overdue copies the clock has and sends the current ones.
+    void reloadOverdue();
+
     PimDataSource *const mDataSource;
     QDate mStart;
     QDate mEnd;
+    QDate mTodayOverride;
+    QSet<QString> mOverdueUids; // overdue copies the clock currently lists on today
+    std::unique_ptr<PimDataSource> mOwnedDataSource; // demo source (not a QObject)
 };
