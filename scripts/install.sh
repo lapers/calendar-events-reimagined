@@ -70,6 +70,7 @@ if [ "$(sha256sum < "$CLOCK_SYS/contents/ui/CalendarView.qml")" = "$(sha256sum <
     mkdir -p "$(dirname "$CLOCK_COPY")"
     cp -a "$CLOCK_SYS" "$CLOCK_COPY"
     sed "s/@BASE_VERSION@/$(cat clock/base-version)/" clock/CalendarView.qml > "$CLOCK_COPY/contents/ui/CalendarView.qml"
+    cp clock/EventCard.qml clock/EventCardBody.qml clock/EntryDetails.qml "$CLOCK_COPY/contents/ui/"
     python3 - "$CLOCK_COPY/metadata.json" "$(sha256sum < clock/CalendarView.orig.qml | cut -d' ' -f1)" <<'PY'
 import json, sys
 path, sha = sys.argv[1], sys.argv[2]

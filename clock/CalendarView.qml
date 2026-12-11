@@ -43,7 +43,7 @@ PlasmaExtras.Representation {
     Layout.preferredWidth: Kirigami.Units.gridUnit * 61
     Layout.maximumWidth: Kirigami.Units.gridUnit * 80
     Layout.minimumHeight: Kirigami.Units.gridUnit * 25
-    Layout.preferredHeight: Kirigami.Units.gridUnit * 37
+    Layout.preferredHeight: Kirigami.Units.gridUnit * 40
     Layout.maximumHeight: Kirigami.Units.gridUnit * 40
 
     collapseMarginsHint: true
@@ -60,9 +60,19 @@ PlasmaExtras.Representation {
     readonly property date today: root.currentDateTimeInSelectedTimeZone
     property date selectedDate: today
     property bool panelOpen: false
+    // The day-list entry that is unfolded for details and editing (entry key).
+    property string expandedKey: ""
     property string dayView: "list"
     // Bumped whenever the clock's event data changes, to re-read the cells.
     property int eventsRevision: 0
+    Timer {
+        id: refreshTimer
+        interval: 30
+        onTriggered: calendar.eventsRevision++
+    }
+    // Per-revision results of eventsOf() and kindOf(); a plain JS object, so
+    // filling it notifies nothing.
+    readonly property var cache: ({ revision: -1, days: {}, kinds: {} })
     // Checkbox states while they are being saved: entry key -> bool.
     property var pendingDone: ({})
 
@@ -89,6 +99,10 @@ PlasmaExtras.Representation {
     readonly property real taskLineHeight: Math.round(lineHeight * 1.35)
     readonly property bool muteRecurring: taskActions ? taskActions.muteRecurring : false
     readonly property bool showNext: taskActions ? taskActions.showNext : false
+    readonly property bool showCard: taskActions ? taskActions.showCard : true
+    readonly property bool leftPanel: taskActions ? taskActions.panelPosition === "left" : false
+    readonly property bool sixWeeks: taskActions ? taskActions.monthWeeks === "six" : false
+    readonly property bool dayPanelShown: leftPanel || panelOpen
 
     // Demo/screenshot hook (PIMEVENTS_REIMAGINED_DEMO_STATE): open the popup
     // by itself and show the given state. Does nothing in normal use.
@@ -108,6 +122,21 @@ PlasmaExtras.Representation {
                 const d = parts[1].split("-").map(Number);
                 calendar.selectDay(new Date(d[0], d[1] - 1, d[2]));
                 calendar.dayView = view === "timeline" ? "timeline" : "list";
+            }
+            if ((view === "card" || view === "edit") && parts.length > 2) {
+                const entry = calendar.eventsOf(calendar.selectedDate).find(ev => ev.title === parts.slice(2).join(":"));
+                if (entry && view === "edit") {
+                    calendar.editEntry(entry, calendar.selectedDate);
+                } else if (entry) {
+                    calendar.panelOpen = false;
+                    for (let i = 0; i < dayRepeater.count; ++i) {
+                        const cell = dayRepeater.itemAt(i);
+                        if (cell && calendar.sameDay(cell.day, calendar.selectedDate)) {
+                            eventCard.openFor(entry, calendar.selectedDate, cell);
+                            calendar.demoCardShown = true;
+                        }
+                    }
+                }
             }
             if (view === "menu" && parts.length > 2) {
                 const entry = calendar.eventsOf(calendar.selectedDate).find(ev => ev.title === parts.slice(2).join(":"));
@@ -143,7 +172,8 @@ PlasmaExtras.Representation {
         color: Kirigami.Theme.backgroundColor
     }
 
-    Component.onCompleted: console.info("Calendar Events Reimagined: month popup loaded (based on plasma-workspace @BASE_VERSION@), task actions", taskActions !== null ? "available" : "missing")
+    Component.onCompleted: console.info("Calendar Events Reimagined: month popup loaded (based on plasma-workspace @BASE_VERSION@), task actions", taskActions !== null ? "available" : "missing",
+        taskActions ? "| panel " + taskActions.panelPosition + ", weeks " + taskActions.monthWeeks + ", day view " + taskActions.defaultDayView : "")
 
     Connections {
         target: root
@@ -163,7 +193,7 @@ PlasmaExtras.Representation {
     focus: true
     Keys.onPressed: event => {
         const steps = { [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -7, [Qt.Key_Down]: 7 };
-        if (editSheet.visible) {
+        if (eventCard.opened) {
             return;
         }
         if (steps[event.key] !== undefined) {
@@ -195,9 +225,14 @@ PlasmaExtras.Representation {
     // On open: the whole month, today selected, the day panel closed until
     // a day is clicked (owner's choice).
     function goToToday() {
-        calendarBackend.resetToToday();
+        // Reloading the month costs a full round of the event plugins; skip
+        // it when the current month is already shown.
+        if (calendarBackend.month !== today.getMonth() + 1 || calendarBackend.year !== today.getFullYear()) {
+            calendarBackend.resetToToday();
+        }
         selectedDate = today;
         panelOpen = false;
+        expandedKey = "";
         dayView = taskActions ? taskActions.defaultDayView : "list";
     }
 
@@ -225,9 +260,28 @@ PlasmaExtras.Representation {
         return ev.title + "\u001f" + ev.endDateTime.getTime();
     }
 
+    function freshCache() {
+        if (cache.revision !== eventsRevision) {
+            cache.revision = eventsRevision;
+            cache.days = {};
+            cache.kinds = {};
+        }
+        return cache;
+    }
+
     // 0: other plugin (holidays), 1: event, 2: task.
     function kindOf(ev) {
-        return taskActions ? taskActions.kind(ev.title, ev.endDateTime) : 0;
+        if (!taskActions) {
+            return 0;
+        }
+        const c = freshCache();
+        const key = entryKey(ev);
+        let kind = c.kinds[key];
+        if (kind === undefined) {
+            kind = taskActions.kind(ev.title, ev.endDateTime);
+            c.kinds[key] = kind;
+        }
+        return kind;
     }
 
     function isDone(ev) {
@@ -246,6 +300,11 @@ PlasmaExtras.Representation {
 
     function eventsOf(day) {
         eventsRevision; // dependency
+        const c = freshCache();
+        const dayKey = day.getFullYear() * 10000 + day.getMonth() * 100 + day.getDate();
+        if (c.days[dayKey] !== undefined) {
+            return c.days[dayKey];
+        }
         const list = Array.from(calendarBackend.daysModel.eventsForDate(day));
         list.sort((a, b) => {
             if (a.isAllDay !== b.isAllDay) {
@@ -253,6 +312,7 @@ PlasmaExtras.Representation {
             }
             return a.startDateTime - b.startDateTime;
         });
+        c.days[dayKey] = list;
         return list;
     }
 
@@ -353,6 +413,96 @@ PlasmaExtras.Representation {
         return text;
     }
 
+    // ---- details and editing (EventCard, EntryDetails)
+
+    // Plain text with its links made clickable; long links are shortened.
+    function linkify(text) {
+        const escaped = String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        const linked = escaped.replace(/https?:\/\/[^\s<>"']+/g, url => {
+            const shown = url.replace(/^https?:\/\//, "");
+            return '<a href="' + url + '">' + (shown.length > 40 ? shown.slice(0, 38) + "…" : shown) + "</a>";
+        });
+        return linked.replace(/\n/g, "<br>");
+    }
+
+    // "Tuesday, 15 December · 12:00 PM – 1:00 PM", "… · All day", "Due …".
+    function whenText(ev, onDay) {
+        const date = (kindOf(ev) === 2 ? ev.endDateTime : ev.startDateTime).toLocaleDateString(Qt.locale(), "dddd, d MMMM");
+        if (kindOf(ev) === 2) {
+            return ev.isAllDay ? i18nc("@info task due date", "Due %1", date) : i18nc("@info task due date and time", "Due %1 · %2", date, shortTime(ev.endDateTime));
+        }
+        if (ev.isAllDay) {
+            return i18nc("@info", "%1 · All day", date);
+        }
+        return date + " · " + shortTime(ev.startDateTime) + " – " + shortTime(ev.endDateTime);
+    }
+
+    // When the entry starts, for the Join button: urgent in the last 5 minutes.
+    function startsIn(ev) {
+        const now = today;
+        const minutes = Math.round((ev.startDateTime - now) / 60000);
+        if (ev.endDateTime <= now) {
+            return { text: i18nc("@info", "ended"), urgent: false };
+        }
+        if (ev.startDateTime <= now) {
+            return { text: i18nc("@info", "now"), urgent: true };
+        }
+        if (minutes < 60) {
+            return { text: i18ncp("@info", "starts in %1 min", "starts in %1 min", minutes), urgent: minutes <= 5 };
+        }
+        if (sameDay(ev.startDateTime, now)) {
+            return { text: i18nc("@info", "at %1", shortTime(ev.startDateTime)), urgent: false };
+        }
+        const days = Math.round((startOfDay(ev.startDateTime) - startOfDay(now)) / 86400000);
+        return { text: i18ncp("@info", "in %1 day", "in %1 days", days), urgent: false };
+    }
+
+    function answerColor(status) {
+        return status === "accepted" ? Kirigami.Theme.positiveTextColor
+             : status === "tentative" ? Kirigami.Theme.neutralTextColor
+             : status === "declined" ? Kirigami.Theme.negativeTextColor
+             : Kirigami.Theme.disabledTextColor;
+    }
+
+    function answerText(status) {
+        return status === "accepted" ? i18nc("@info attendee answer", "accepted")
+             : status === "tentative" ? i18nc("@info attendee answer", "maybe")
+             : status === "declined" ? i18nc("@info attendee answer", "declined")
+             : i18nc("@info attendee answer", "no answer");
+    }
+
+    function reminderText(minutes) {
+        if (minutes === 0) {
+            return i18nc("@info reminder", "At start");
+        }
+        if (minutes % 1440 === 0) {
+            return i18ncp("@info reminder", "%1 day before", "%1 days before", minutes / 1440);
+        }
+        if (minutes % 60 === 0) {
+            return i18ncp("@info reminder", "%1 hour before", "%1 hours before", minutes / 60);
+        }
+        return i18ncp("@info reminder", "%1 minute before", "%1 minutes before", minutes);
+    }
+
+    // Opens the day panel on the entry's day with the entry unfolded.
+    function editEntry(ev, onDay) {
+        selectedDate = onDay;
+        dayView = "list";
+        panelOpen = true;
+        expandedKey = entryKey(ev);
+    }
+
+    // Saves a field; keeps the entry unfolded under its new title or time.
+    function saveField(ev, field, value, scope) {
+        if (field === "title") {
+            expandedKey = value + "\u001f" + ev.endDateTime.getTime();
+        } else if (field === "times") {
+            const end = kindOf(ev) === 2 ? value.start : (value.allDay ? value.start : value.end);
+            expandedKey = ev.title + "\u001f" + new Date(end).getTime();
+        }
+        taskActions.updateField(ev.title, ev.endDateTime, ev.startDateTime, field, value, scope);
+    }
+
     function selectDay(day) {
         selectedDate = day;
         panelOpen = true;
@@ -379,14 +529,16 @@ PlasmaExtras.Representation {
     Connections {
         target: calendarBackend.daysModel
 
+        // Events arrive in many small batches while a month loads; redraw
+        // the cells once per burst instead of once per batch.
         function onAgendaUpdated(updatedDate: date) {
-            calendar.eventsRevision++;
+            refreshTimer.restart();
         }
         function onModelReset() {
-            calendar.eventsRevision++;
+            refreshTimer.restart();
         }
         function onDataChanged() {
-            calendar.eventsRevision++;
+            refreshTimer.restart();
         }
     }
 
@@ -409,6 +561,9 @@ PlasmaExtras.Representation {
         }
         function onUndone(title: string) {
             messageBar.hide();
+        }
+        function onSaved(title: string, field: string) {
+            messageBar.show(i18nc("@info", "Saved “%1”", title), true);
         }
     }
 
@@ -501,7 +656,9 @@ PlasmaExtras.Representation {
         Row {
             id: weekdayBar
 
-            width: parent.width
+            // Left panel: the month starts right of it.
+            x: calendar.leftPanel ? dayPanel.width + 1 : 0
+            width: parent.width - x
             height: Kirigami.Units.gridUnit * 1.4
 
             Repeater {
@@ -530,6 +687,7 @@ PlasmaExtras.Representation {
             anchors {
                 top: weekdayBar.bottom
                 left: parent.left
+                leftMargin: calendar.leftPanel ? dayPanel.width + 1 : 0
                 right: parent.right
                 bottom: parent.bottom
             }
@@ -542,10 +700,24 @@ PlasmaExtras.Representation {
                 columns: 7
                 spacing: 1
 
+                // Plasma's model always holds 6 weeks, starting with a whole week of
+                // the previous month when the 1st is the first day of the week.
+                // Show only the weeks this month uses (4 to 6), so cells are taller,
+                // unless the "Always 6" setting asks for the stock grid.
+                readonly property int leadingDays: {
+                    const first = new Date(calendarBackend.year, calendarBackend.month - 1, 1);
+                    const dow = first.getDay() === 0 ? 7 : first.getDay();
+                    const fdw = calendarBackend.firstDayOfWeek === 0 ? 7 : calendarBackend.firstDayOfWeek;
+                    return fdw < dow ? dow - fdw : 7 - (fdw - dow);
+                }
+                readonly property int skippedCells: !calendar.sixWeeks && leadingDays === 7 ? 7 : 0
+                readonly property int weekRows: calendar.sixWeeks ? 6 : Math.ceil((leadingDays - skippedCells + new Date(calendarBackend.year, calendarBackend.month, 0).getDate()) / 7)
+
                 readonly property real cellWidth: (width - 6 * spacing) / 7
-                readonly property real cellHeight: (height - 5 * spacing) / 6
+                readonly property real cellHeight: (height - (weekRows - 1) * spacing) / weekRows
 
                 Repeater {
+                    id: dayRepeater
                     model: calendarBackend.daysModel
 
                     delegate: Rectangle {
@@ -557,7 +729,7 @@ PlasmaExtras.Representation {
                         readonly property date day: new Date(model.yearNumber, model.monthNumber - 1, model.dayNumber)
                         readonly property bool inMonth: model.monthNumber === calendarBackend.month
                         readonly property bool isToday: calendar.sameDay(day, calendar.today)
-                        readonly property bool isSelected: calendar.panelOpen && calendar.sameDay(day, calendar.selectedDate)
+                        readonly property bool isSelected: calendar.dayPanelShown && calendar.sameDay(day, calendar.selectedDate)
                         readonly property var entries: {
                             model.eventCount; // dependency on the model's change signals
                             model.eventColor;
@@ -565,6 +737,7 @@ PlasmaExtras.Representation {
                         }
                         readonly property int shownCount: calendar.fitCount(entries, height - dayNumber.height - 2)
 
+                        visible: index >= monthGrid.skippedCells && index < monthGrid.skippedCells + monthGrid.weekRows * 7
                         width: monthGrid.cellWidth
                         height: monthGrid.cellHeight
                         color: isToday ? calendar.todayColor : calendar.cellColor
@@ -654,13 +827,16 @@ PlasmaExtras.Representation {
         Rectangle {
             id: dayPanel
 
-            visible: calendar.panelOpen
+            // Over the month on the right (opened by a click on a day), or a
+            // column left of the month that is always there (setting).
+            visible: calendar.dayPanelShown
             anchors {
-                top: weekdayBar.top
-                right: parent.right
+                top: parent.top
+                right: calendar.leftPanel ? undefined : parent.right
+                left: calendar.leftPanel ? parent.left : undefined
                 bottom: parent.bottom
             }
-            width: Math.max(Kirigami.Units.gridUnit * 17, monthGrid.cellWidth * 2 + 1)
+            width: calendar.leftPanel ? Kirigami.Units.gridUnit * 17 : Math.max(Kirigami.Units.gridUnit * 17, monthGrid.cellWidth * 2 + 1)
             color: Kirigami.Theme.backgroundColor
             z: 5
 
@@ -668,7 +844,8 @@ PlasmaExtras.Representation {
                 anchors {
                     top: parent.top
                     bottom: parent.bottom
-                    right: parent.left
+                    right: calendar.leftPanel ? undefined : parent.left
+                    left: calendar.leftPanel ? parent.right : undefined
                 }
             }
 
@@ -733,6 +910,7 @@ PlasmaExtras.Representation {
                         }
                     }
                     PlasmaComponents.ToolButton {
+                        visible: !calendar.leftPanel
                         icon.name: "window-close"
                         display: QQC2.AbstractButton.IconOnly
                         text: i18nc("@action:button", "Close day")
@@ -782,6 +960,19 @@ PlasmaExtras.Representation {
                                 readonly property bool dimmed: calendar.isDimmed(modelData)
                                 readonly property bool overdue: calendar.isOverdueOn(modelData, calendar.selectedDate)
                                 readonly property bool hasTime: !modelData.isAllDay
+                                readonly property bool expanded: calendar.expandedKey === calendar.entryKey(modelData)
+
+                                // A click anywhere on the entry's line (not in its unfolded
+                                // details, not on the checkbox) unfolds or folds it.
+                                onClicked: {
+                                    if (kind === 0) {
+                                        return;
+                                    }
+                                    const p = summaryGrid.mapFromItem(row, pressX, pressY);
+                                    if (p.y <= summaryGrid.height + Kirigami.Units.smallSpacing) {
+                                        calendar.expandedKey = expanded ? "" : calendar.entryKey(modelData);
+                                    }
+                                }
 
                                 width: ListView.view.width
                                 hoverEnabled: true
@@ -833,8 +1024,14 @@ PlasmaExtras.Representation {
                                     }
 
                                     GridLayout {
+                                        id: summaryGrid
                                         Layout.fillWidth: true
                                         columns: 4
+
+                                        HoverHandler {
+                                            enabled: row.kind !== 0
+                                            cursorShape: Qt.PointingHandCursor
+                                        }
                                         rows: 2
                                         rowSpacing: 0
                                         columnSpacing: Kirigami.Units.largeSpacing
@@ -901,11 +1098,28 @@ PlasmaExtras.Representation {
                                             Layout.fillWidth: true
                                             text: row.modelData.title
                                             font.strikeout: row.dimmed
+                                            font.weight: row.expanded ? Font.DemiBold : Font.Normal
                                             textFormat: Text.PlainText
                                             verticalAlignment: Text.AlignVCenter
                                             wrapMode: Text.Wrap
                                             maximumLineCount: 2
                                             elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    // Unfolded: details, each value editable in place.
+                                    Loader {
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: Kirigami.Units.smallSpacing
+                                        Layout.leftMargin: Kirigami.Units.largeSpacing
+                                        active: row.expanded
+                                        visible: active
+                                        // Built in the background so the click is answered at once.
+                                        asynchronous: true
+                                        sourceComponent: EntryDetails {
+                                            view: calendar
+                                            entry: row.modelData
+                                            day: calendar.selectedDate
                                         }
                                     }
                                 }
@@ -1148,6 +1362,18 @@ PlasmaExtras.Representation {
 
         HoverHandler {
             id: lineHover
+            cursorShape: line.isOverdueFold || line.kind !== 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+        }
+        // Hover: the line lights up, so it is clear it opens this entry.
+        Rectangle {
+            anchors.fill: parent
+            anchors.leftMargin: 1
+            anchors.rightMargin: 1
+            visible: lineHover.hovered && (line.kind !== 0 || line.isOverdueFold)
+            color: line.filled ? Qt.rgba(1, 1, 1, 0.22) : Kirigami.ColorUtils.tintWithAlpha(line.background, Kirigami.Theme.highlightColor, 0.35)
+            border.width: 1
+            border.color: Kirigami.Theme.highlightColor
+            radius: 2
         }
         PlasmaComponents.ToolTip.text: line.isOverdueFold ? "" : line.modelData.title + (line.modelData.isAllDay ? ""
             : " · " + calendar.shortTime(line.modelData.startDateTime)
@@ -1238,9 +1464,18 @@ PlasmaExtras.Representation {
             // Touch: a long press opens the entry menu.
             onLongPressed: if (!line.isOverdueFold) entryMenu.openFor(line.modelData, line.day)
             onTapped: {
-                calendar.selectDay(line.day);
                 if (line.isOverdueFold) {
+                    calendar.selectDay(line.day);
                     calendar.dayView = "list";
+                    return;
+                }
+                // An entry: its card next to it (setting), else the day
+                // panel with the entry unfolded.
+                if (calendar.showCard) {
+                    calendar.selectedDate = line.day;
+                    eventCard.openFor(line.modelData, line.day, line);
+                } else {
+                    calendar.editEntry(line.modelData, line.day);
                 }
             }
         }
@@ -1248,6 +1483,32 @@ PlasmaExtras.Representation {
     }
 
     // ---------------------------------------------------------- entry menu
+
+    EventCard {
+        id: eventCard
+        view: calendar
+        parent: calendar
+    }
+
+    // Screenshots only: popups are drawn outside this item, so a copy of the
+    // card is placed here, where the demo screenshot can see it.
+    property bool demoCardShown: false
+    Rectangle {
+        visible: calendar.demoCardShown && eventCard.opened
+        z: 60
+        x: eventCard.x
+        y: eventCard.y
+        width: eventCard.width
+        height: demoCardBody.implicitHeight
+        color: Kirigami.Theme.backgroundColor
+        radius: Kirigami.Units.cornerRadius
+        border.color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.25)
+        EventCardBody {
+            id: demoCardBody
+            width: parent.width
+            card: eventCard
+        }
+    }
 
     component MenuEntry: PlasmaComponents.MenuItem {
         // Hidden items take no space.
@@ -1277,7 +1538,7 @@ PlasmaExtras.Representation {
         MenuEntry {
             text: i18nc("@action:inmenu", "Edit…")
             icon.name: "document-edit"
-            onTriggered: editSheet.openFor(entryMenu.entry, entryMenu.recurring)
+            onTriggered: calendar.editEntry(entryMenu.entry, entryMenu.day)
         }
         MenuEntry {
             visible: entryMenu.isTask
@@ -1338,219 +1599,6 @@ PlasmaExtras.Representation {
             open();
         }
         onAccepted: calendar.taskActions.moveTask(entry.title, entry.endDateTime, calendar.startOfDay(value))
-    }
-
-    // ---------------------------------------------------------- edit sheet
-
-    Rectangle {
-        id: editScrim
-        anchors.fill: parent
-        visible: editSheet.visible
-        color: Qt.rgba(0, 0, 0, 0.45)
-        z: 20
-        MouseArea {
-            anchors.fill: parent
-            onClicked: editSheet.visible = false
-        }
-    }
-
-    Rectangle {
-        id: editSheet
-
-        property var entry: null
-        property bool recurring: false
-        property date startValue
-        property bool allDay: false
-        property int kind: 0
-
-        function openFor(ev, isRecurring) {
-            entry = ev;
-            recurring = isRecurring;
-            kind = calendar.kindOf(ev);
-            allDay = ev.isAllDay;
-            startValue = kind === 2 ? ev.endDateTime : ev.startDateTime;
-            titleField.text = ev.title;
-            calendarCombo.model = calendar.taskActions.calendars(kind);
-            calendarCombo.currentIndex = -1;
-            calendar.taskActions.findCalendar(ev.title, ev.endDateTime);
-            visible = true;
-            titleField.forceActiveFocus();
-        }
-
-        visible: false
-        z: 21
-        anchors {
-            left: parent.left
-            right: parent.right
-            bottom: parent.bottom
-        }
-        height: sheetLayout.implicitHeight + Kirigami.Units.largeSpacing * 2
-        color: Kirigami.Theme.backgroundColor
-
-        Kirigami.Separator {
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-            }
-        }
-
-        Connections {
-            target: calendar.taskActions
-            function onCalendarFound(title: string, calendarId: int) {
-                if (editSheet.entry && title === editSheet.entry.title) {
-                    calendarCombo.currentIndex = calendarCombo.indexOfValue(calendarId);
-                }
-            }
-        }
-
-        Keys.onEscapePressed: visible = false
-
-        GridLayout {
-            id: sheetLayout
-
-            anchors.fill: parent
-            anchors.margins: Kirigami.Units.largeSpacing
-            columns: 4
-            columnSpacing: Kirigami.Units.largeSpacing
-            rowSpacing: Kirigami.Units.smallSpacing
-
-            PlasmaComponents.Label {
-                text: i18nc("@label:textbox", "Title:")
-                Layout.alignment: Qt.AlignRight
-            }
-            PlasmaComponents.TextField {
-                id: titleField
-                Accessible.name: i18nc("@label:textbox", "Title")
-                Layout.columnSpan: 3
-                Layout.fillWidth: true
-                onAccepted: saveButton.clicked()
-            }
-
-            PlasmaComponents.Label {
-                text: editSheet.kind === 2 ? i18nc("@label task due date", "Due:") : i18nc("@label event start date", "Date:")
-                Layout.alignment: Qt.AlignRight
-            }
-            PlasmaComponents.Button {
-                enabled: !editSheet.recurring
-                text: editSheet.startValue.toLocaleDateString(Qt.locale(), Locale.ShortFormat)
-                icon.name: "view-calendar-day"
-                onClicked: {
-                    sheetDatePopup.value = editSheet.startValue;
-                    sheetDatePopup.open();
-                }
-            }
-            PlasmaComponents.Label {
-                text: i18nc("@label:spinbox", "Time:")
-                Layout.alignment: Qt.AlignRight
-                visible: !editSheet.allDay
-            }
-            RowLayout {
-                visible: !editSheet.allDay
-                enabled: !editSheet.recurring
-                spacing: Kirigami.Units.smallSpacing
-
-                PlasmaComponents.SpinBox {
-                    id: hourBox
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4
-                    from: 0
-                    to: 23
-                    value: editSheet.startValue.getHours()
-                    Accessible.name: i18nc("@label:spinbox", "Hour")
-                    onValueModified: {
-                        const v = editSheet.startValue;
-                        editSheet.startValue = new Date(v.getFullYear(), v.getMonth(), v.getDate(), value, v.getMinutes());
-                    }
-                }
-                PlasmaComponents.Label {
-                    text: ":"
-                }
-                PlasmaComponents.SpinBox {
-                    id: minuteBox
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 4
-                    from: 0
-                    to: 59
-                    stepSize: 5
-                    value: editSheet.startValue.getMinutes()
-                    textFromValue: (v, locale) => String(v).padStart(2, "0")
-                    Accessible.name: i18nc("@label:spinbox", "Minute")
-                    onValueModified: {
-                        const v = editSheet.startValue;
-                        editSheet.startValue = new Date(v.getFullYear(), v.getMonth(), v.getDate(), v.getHours(), value);
-                    }
-                }
-            }
-
-            PlasmaComponents.Label {
-                text: i18nc("@label:listbox", "Calendar:")
-                Layout.alignment: Qt.AlignRight
-            }
-            PlasmaComponents.ComboBox {
-                id: calendarCombo
-                Accessible.name: i18nc("@label:listbox", "Calendar")
-                Layout.fillWidth: true
-                textRole: "name"
-                valueRole: "id"
-            }
-            PlasmaComponents.CheckBox {
-                Layout.columnSpan: 2
-                enabled: !editSheet.recurring
-                text: i18nc("@option:check", "All day")
-                checked: editSheet.allDay
-                onToggled: editSheet.allDay = checked
-            }
-
-            PlasmaComponents.Label {
-                Layout.columnSpan: 4
-                Layout.fillWidth: true
-                visible: editSheet.recurring
-                text: i18nc("@info", "This is a recurring event: change its times in Merkuro.")
-                font: Kirigami.Theme.smallFont
-                opacity: 0.7
-                wrapMode: Text.Wrap
-            }
-
-            RowLayout {
-                Layout.columnSpan: 4
-                Layout.fillWidth: true
-
-                PlasmaComponents.Button {
-                    text: i18nc("@action:button", "Open in Merkuro")
-                    icon.name: "org.kde.merkuro.calendar"
-                    onClicked: {
-                        calendar.taskActions.openInMerkuro();
-                        editSheet.visible = false;
-                    }
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-                PlasmaComponents.Button {
-                    text: i18nc("@action:button", "Cancel")
-                    icon.name: "dialog-cancel"
-                    onClicked: editSheet.visible = false
-                }
-                PlasmaComponents.Button {
-                    id: saveButton
-                    text: i18nc("@action:button", "Save")
-                    icon.name: "document-save"
-                    onClicked: {
-                        const start = editSheet.allDay ? calendar.startOfDay(editSheet.startValue) : editSheet.startValue;
-                        calendar.taskActions.edit(editSheet.entry.title, editSheet.entry.endDateTime, titleField.text, start, editSheet.allDay,
-                                                  calendarCombo.currentIndex >= 0 ? calendarCombo.currentValue : 0);
-                        editSheet.visible = false;
-                    }
-                }
-            }
-        }
-
-        DateAndTime.DatePopup {
-            id: sheetDatePopup
-            onAccepted: {
-                const old = editSheet.startValue;
-                editSheet.startValue = new Date(value.getFullYear(), value.getMonth(), value.getDate(), old.getHours(), old.getMinutes());
-            }
-        }
     }
 
     // ------------------------------------------------- undo / message bar

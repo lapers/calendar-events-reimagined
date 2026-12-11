@@ -32,6 +32,12 @@ class TaskActions : public QObject
     Q_PROPERTY(bool muteRecurring READ muteRecurring NOTIFY defaultDayViewChanged)
     /// [PIMEventsPlugin] showNext (default false).
     Q_PROPERTY(bool showNext READ showNext NOTIFY defaultDayViewChanged)
+    /// [PIMEventsPlugin] showCard (default true).
+    Q_PROPERTY(bool showCard READ showCard NOTIFY defaultDayViewChanged)
+    /// [PIMEventsPlugin] panelPosition: "overlay" (default) or "left".
+    Q_PROPERTY(QString panelPosition READ panelPosition NOTIFY defaultDayViewChanged)
+    /// [PIMEventsPlugin] monthWeeks: "month" (default) or "six".
+    Q_PROPERTY(QString monthWeeks READ monthWeeks NOTIFY defaultDayViewChanged)
     /// Whether the last delete can still be undone.
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY canUndoChanged)
     /// For screenshots: PIMEVENTS_REIMAGINED_DEMO_STATE, e.g. "month",
@@ -60,11 +66,24 @@ public:
     Q_INVOKABLE void deleteEntry(const QString &title, const QDateTime &end);
     Q_INVOKABLE void deleteOccurrence(const QString &title, const QDateTime &end, const QDateTime &occurrenceStart);
     Q_INVOKABLE void undo();
+
+    /// Fetches everything the clock shows about an entry; answered by detailsReady().
+    Q_INVOKABLE void requestDetails(const QString &title, const QDateTime &end);
+    /// Saves one field edited in place (see ItemEdits::applyField). For a
+    /// recurring entry, @p scope "occurrence" changes only the occurrence
+    /// starting at @p occurrenceStart (an exception is created), "all" the
+    /// series. Answered by saved() or failed(); Undo restores the old state.
+    Q_INVOKABLE void updateField(const QString &title, const QDateTime &end, const QDateTime &occurrenceStart, const QString &field, const QVariant &value, const QString &scope);
+    /// Moves an entry to another calendar.
+    Q_INVOKABLE void moveToCalendar(const QString &title, const QDateTime &end, qint64 calendarId);
     Q_INVOKABLE void openInMerkuro();
 
     [[nodiscard]] QString defaultDayView() const;
     [[nodiscard]] bool muteRecurring() const;
     [[nodiscard]] bool showNext() const;
+    [[nodiscard]] bool showCard() const;
+    [[nodiscard]] QString panelPosition() const;
+    [[nodiscard]] QString monthWeeks() const;
     [[nodiscard]] bool canUndo() const;
     [[nodiscard]] QString demoState() const;
     [[nodiscard]] QString demoShot() const;
@@ -74,6 +93,12 @@ Q_SIGNALS:
     void deleted(const QString &title);
     void undone(const QString &title);
     void calendarFound(const QString &title, qint64 calendarId);
+    /// Details of an entry: title, description, location, repeat, recurring,
+    /// calendarId, calendarName, calendarColor, organizer, attendees (name,
+    /// email, status), reminders (text), reminderMinutes, joinUrl,
+    /// joinService, url, kind, priority, completed.
+    void detailsReady(const QString &title, double endMs, const QVariantMap &details);
+    void saved(const QString &title, const QString &field);
     void defaultDayViewChanged();
     void canUndoChanged();
 

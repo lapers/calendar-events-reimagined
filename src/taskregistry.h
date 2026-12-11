@@ -30,7 +30,8 @@ enum Kind {
 
 inline const char *propertyName()
 {
-    return "PIMEventsReimaginedTaskRegistry";
+    // v2: a pointer to a shared table (v1 stored a QVariantHash, copied on every insert).
+    return "PIMEventsReimaginedTaskRegistryV2";
 }
 
 inline QString key(const QString &title, const QDateTime &end)
@@ -44,27 +45,37 @@ struct Entry {
     bool recurring = false;
 };
 
+/// The table, shared by the plugin and the QML module in the same process
+/// through a pointer kept on the application object. Both libraries are
+/// built from this header, so the layout is the same.
+inline QHash<QString, Entry> *table()
+{
+    if (!qApp) {
+        return nullptr;
+    }
+    const QVariant v = qApp->property(propertyName());
+    if (v.isValid()) {
+        return reinterpret_cast<QHash<QString, Entry> *>(v.value<quintptr>());
+    }
+    auto *created = new QHash<QString, Entry>; // lives as long as the process
+    qApp->setProperty(propertyName(), QVariant::fromValue(reinterpret_cast<quintptr>(created)));
+    return created;
+}
+
 inline void insert(const QString &title, const QDateTime &end, qint64 itemId, Kind kind, bool recurring)
 {
-    if (!qApp || itemId <= 0) {
+    auto *t = table();
+    if (!t || itemId <= 0) {
         return;
     }
-    QVariantHash table = qApp->property(propertyName()).toHash();
-    table.insert(key(title, end), QVariantList{itemId, int(kind), recurring});
-    qApp->setProperty(propertyName(), table);
+    t->insert(key(title, end), Entry{itemId, kind, recurring});
 }
 
 /// The entry with this title and end time (itemId 0 if unknown).
 inline Entry find(const QString &title, const QDateTime &end)
 {
-    if (!qApp) {
-        return {};
-    }
-    const QVariantList entry = qApp->property(propertyName()).toHash().value(key(title, end)).toList();
-    if (entry.size() != 3) {
-        return {};
-    }
-    return {entry.at(0).toLongLong(), Kind(entry.at(1).toInt()), entry.at(2).toBool()};
+    const auto *t = table();
+    return t ? t->value(key(title, end)) : Entry{};
 }
 
 /// Calendars the plugin shows, for the edit sheet: a list of maps with

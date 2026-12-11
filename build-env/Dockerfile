@@ -9,7 +9,7 @@ RUN apt-get update \
       ca-certificates cmake ninja-build g++ pkg-config \
       extra-cmake-modules \
       qt6-base-dev qt6-declarative-dev \
-      libakonadi-dev libakonadicalendar-dev \
+      libakonadi-dev libakonadicalendar-dev libkcalendarutils-dev \
       libkf6calendarcore-dev libkf6config-dev libkf6coreaddons-dev \
       libkf6kio-dev libkf6declarative-dev \
  && rm -rf /var/lib/apt/lists/*

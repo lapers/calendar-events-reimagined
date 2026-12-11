@@ -26,6 +26,7 @@ This shows what is behind the dot:
 - **Titles in the month.** See your week at a glance.
 - **Tick off tasks.** Right in the calendar.
 - **Plan your day.** As a list or as a timeline.
+- **Details in one click.** Time, place, people, the meeting link.
 - **Quick changes.** Edit, move or delete without opening another app.
 
 ---
@@ -76,6 +77,14 @@ Done. Click the clock.
 <td align="center"><b>Day list</b></td>
 <td align="center"><b>Timeline</b></td>
 </tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/card.png" alt="Card of a meeting over the month"></td>
+<td width="50%"><img src="docs/screenshots/details.png" alt="Entry open for editing in the day list"></td>
+</tr>
+<tr>
+<td align="center"><b>Card</b></td>
+<td align="center"><b>Change in place</b></td>
+</tr>
 </table>
 
 ### The month
@@ -96,9 +105,30 @@ Click a day. A panel opens.
 - **Timeline:** the hours of the day. Meetings are drawn to scale.
 - **Next:** an optional line on top, like *Next: Team sync in 35 min*.
 
+The panel can also sit left of the month and stay open, like in the standard clock. See [Settings](#settings).
+
+### An entry
+
+Click an entry in the month. A card opens next to it.
+
+- **When and how often.** *Recurs weekly on Tue*.
+- **Join.** One button for Teams, Google Meet, Zoom, Jitsi, Webex and Whereby links, with *in 4 days* next to it.
+- **Place** with a link to the map.
+- **Description** with working links.
+- **People** and their answers: green yes, orange maybe, red no, grey no answer yet.
+- **Reminders.**
+
+Click **Edit…** to change it. The entry opens in the day list:
+
+- Click a value to change it: title, time, place, description, reminders, calendar, priority.
+- It is saved when you leave the field.
+- For a repeating meeting you choose first: **Only this one** or **All of them**.
+
+Prefer no card? Turn it off in the settings. Then a click opens the entry right in the day list.
+
 ### Right-click anything
 
-- **Edit…:** title, date, time, calendar.
+- **Edit…:** change it in the day list.
 - **Mark done** or **Mark not done**.
 - **Postpone to tomorrow.**
 - **Move to today**, **tomorrow** or **a date** for late tasks.
@@ -126,9 +156,14 @@ Right-click the clock → **Configure Digital Clock…** → **Calendar Events R
 |---|---|
 | Calendars to show | none ticked |
 | Days a late task stays on today | 7 (0 turns it off) |
+| Day panel | Over the month, opens on a click (or: left of the month, always shown) |
+| Weeks in the month | As many as the month needs, 4 to 6 (or: always 6) |
 | A day opens as | List |
 | Dim repeating meetings | on |
+| Show a card when an entry is clicked | on |
 | Show what is next | off |
+
+The first day of the week comes from the clock itself: **Configure Digital Clock…** → **Calendar** → **First day of week**.
 
 ---
 
@@ -187,7 +222,7 @@ It says what went wrong and with which entry. Add it to your issue report.
 To build directly instead, install the build tools first:
 
 ```bash
-sudo apt install --no-install-recommends cmake ninja-build g++ extra-cmake-modules qt6-base-dev qt6-declarative-dev libakonadi-dev libakonadicalendar-dev libkf6calendarcore-dev libkf6config-dev libkf6coreaddons-dev libkf6kio-dev libkf6declarative-dev
+sudo apt install --no-install-recommends cmake ninja-build g++ extra-cmake-modules qt6-base-dev qt6-declarative-dev libakonadi-dev libakonadicalendar-dev libkcalendarutils-dev libkf6calendarcore-dev libkf6config-dev libkf6coreaddons-dev libkf6kio-dev libkf6declarative-dev
 ```
 
 Then build:

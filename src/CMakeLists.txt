@@ -63,12 +63,14 @@ target_sources(pimcalendarsreimaginedplugin PRIVATE
     taskactions.h
     taskregistry.h
     itemedits.h
+    meetinglinks.h
 )
 target_link_libraries(pimcalendarsreimaginedplugin
     Qt::Core
     Qt::Qml
     KPim6::AkonadiCore
     KPim6::AkonadiCalendar
+    KPim6::CalendarUtils
     KF6::CalendarCore
     KF6::ConfigCore
 )

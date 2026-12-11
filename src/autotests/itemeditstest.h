@@ -20,4 +20,8 @@ private Q_SLOTS:
     void testEventToAllDayAndBack();
     void testExcludeAndIncludeOccurrence();
     void testExcludeAllDayOccurrence();
+    void testMeetingLinks_data();
+    void testMeetingLinks();
+    void testApplyField();
+    void testReminders();
 };

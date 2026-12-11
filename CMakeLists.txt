@@ -25,6 +25,7 @@ find_package(KF6CoreAddons ${KF_MIN_VERSION} CONFIG REQUIRED)
 find_package(KF6KIO ${KF_MIN_VERSION} CONFIG REQUIRED)
 find_package(KPim6Akonadi 6.3.0 CONFIG REQUIRED)
 find_package(KPim6AkonadiCalendar 6.3.0 CONFIG REQUIRED)
+find_package(KPim6CalendarUtils 6.3.0 CONFIG REQUIRED)
 
 # Git revision for the start-up log line; scripts/build.sh passes it in.
 set(PIMEVENTS_GIT_REVISION "unknown" CACHE STRING "Git revision of this build")

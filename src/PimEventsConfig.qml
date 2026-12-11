@@ -43,6 +43,34 @@ KCMUtils.ScrollViewKCM {
             }
         }
         QQC2.ComboBox {
+            Kirigami.FormData.label: i18nc("@label:listbox", "Day panel:")
+            textRole: "text"
+            valueRole: "value"
+            model: [
+                { text: i18nc("@item:inlistbox day panel position", "Over the month, opens on a click"), value: "overlay" },
+                { text: i18nc("@item:inlistbox day panel position", "Left of the month, always shown"), value: "left" },
+            ]
+            Component.onCompleted: currentIndex = indexOfValue(calendarModel.panelPosition)
+            onActivated: {
+                calendarModel.panelPosition = currentValue;
+                pimEventsConfig.configurationChanged();
+            }
+        }
+        QQC2.ComboBox {
+            Kirigami.FormData.label: i18nc("@label:listbox", "Weeks in the month:")
+            textRole: "text"
+            valueRole: "value"
+            model: [
+                { text: i18nc("@item:inlistbox number of weeks shown", "As many as the month needs (4 to 6)"), value: "month" },
+                { text: i18nc("@item:inlistbox number of weeks shown", "Always 6"), value: "six" },
+            ]
+            Component.onCompleted: currentIndex = indexOfValue(calendarModel.monthWeeks)
+            onActivated: {
+                calendarModel.monthWeeks = currentValue;
+                pimEventsConfig.configurationChanged();
+            }
+        }
+        QQC2.ComboBox {
             id: dayViewCombo
             Kirigami.FormData.label: i18nc("@label:listbox", "Day opens as:")
             textRole: "text"
@@ -63,6 +91,14 @@ KCMUtils.ScrollViewKCM {
             checked: calendarModel.muteRecurring
             onToggled: {
                 calendarModel.muteRecurring = checked;
+                pimEventsConfig.configurationChanged();
+            }
+        }
+        QQC2.CheckBox {
+            text: i18nc("@option:check", "Show a card when an entry is clicked")
+            checked: calendarModel.showCard
+            onToggled: {
+                calendarModel.showCard = checked;
                 pimEventsConfig.configurationChanged();
             }
         }

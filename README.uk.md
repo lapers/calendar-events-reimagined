@@ -26,6 +26,7 @@
 - **Назви в місяці.** Тиждень видно одним поглядом.
 - **Задачі можна відмітити.** Прямо в календарі.
 - **План дня.** Списком або шкалою.
+- **Подробиці одним клацанням.** Час, місце, учасники, посилання на зустріч.
 - **Швидкі зміни.** Змінити, перенести чи видалити без іншої програми.
 
 ---
@@ -76,6 +77,14 @@ scripts/install.sh
 <td align="center"><b>Список дня</b></td>
 <td align="center"><b>Шкала дня</b></td>
 </tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/card.png" alt="Картка зустрічі поверх місяця"></td>
+<td width="50%"><img src="docs/screenshots/details.png" alt="Запис, відкритий для змін у списку дня"></td>
+</tr>
+<tr>
+<td align="center"><b>Картка</b></td>
+<td align="center"><b>Зміни на місці</b></td>
+</tr>
 </table>
 
 ### Місяць
@@ -96,9 +105,30 @@ scripts/install.sh
 - **Timeline:** години дня. Зустрічі в масштабі.
 - **Next:** за бажанням рядок угорі, наприклад *Next: Team sync in 35 min*.
 
+Панель може й стояти зліва від місяця постійно, як у звичайному годиннику. Див. [Налаштування](#налаштування).
+
+### Запис
+
+Клацніть на запис у місяці. Поруч відкриється картка.
+
+- **Коли й як часто.** *Recurs weekly on Tue*.
+- **Join.** Одна кнопка для посилань Teams, Google Meet, Zoom, Jitsi, Webex і Whereby, поруч *in 4 days*.
+- **Місце** з посиланням на мапу.
+- **Опис** з робочими посиланнями.
+- **Учасники** та їхні відповіді: зелений так, помаранчевий можливо, червоний ні, сірий ще не відповів.
+- **Нагадування.**
+
+Щоб змінити, натисніть **Edit…**. Запис відкриється в списку дня:
+
+- Клацніть на значення, щоб змінити: назву, час, місце, опис, нагадування, календар, пріоритет.
+- Зміна зберігається, коли ви виходите з поля.
+- Для повторюваної зустрічі спершу оберіть: **Only this one** (лише цю) або **All of them** (усі).
+
+Не потрібна картка? Вимкніть її в налаштуваннях. Тоді клацання відкриває запис одразу в списку дня.
+
 ### Права кнопка на будь-чому
 
-- **Edit…:** назва, дата, час, календар.
+- **Edit…:** змінити в списку дня.
 - **Mark done** або **Mark not done**.
 - **Postpone to tomorrow**: перенести на завтра.
 - **Move to today**, **tomorrow** або **a date** для прострочених задач.
@@ -126,9 +156,14 @@ scripts/install.sh
 |---|---|
 | Які календарі показувати | жодного |
 | Скільки днів прострочена задача лишається на сьогодні | 7 (0 вимикає) |
+| Панель дня (Day panel) | поверх місяця, відкривається клацанням (або: зліва від місяця, завжди видно) |
+| Тижнів у місяці (Weeks in the month) | скільки потрібно місяцю, від 4 до 6 (або: завжди 6) |
 | Як відкривається день | List |
 | Бліді повторювані зустрічі | увімкнено |
+| Картка при клацанні на запис | увімкнено |
 | Рядок «що далі» | вимкнено |
+
+Перший день тижня береться з налаштувань самого годинника: **Configure Digital Clock…** → **Calendar** → **First day of week**.
 
 ---
 
@@ -187,7 +222,7 @@ journalctl --user -u plasma-plasmashell -b | grep pimeventsreimagined
 Щоб зібрати напряму, спершу встановіть інструменти збірки:
 
 ```bash
-sudo apt install --no-install-recommends cmake ninja-build g++ extra-cmake-modules qt6-base-dev qt6-declarative-dev libakonadi-dev libakonadicalendar-dev libkf6calendarcore-dev libkf6config-dev libkf6coreaddons-dev libkf6kio-dev libkf6declarative-dev
+sudo apt install --no-install-recommends cmake ninja-build g++ extra-cmake-modules qt6-base-dev qt6-declarative-dev libakonadi-dev libakonadicalendar-dev libkcalendarutils-dev libkf6calendarcore-dev libkf6config-dev libkf6coreaddons-dev libkf6kio-dev libkf6declarative-dev
 ```
 
 Потім зберіть:

@@ -49,6 +49,50 @@ PimCalendarsModel::PimCalendarsModel(QObject *parent)
     mDayView = group.readEntry(QStringLiteral("dayView"), QStringLiteral("list")) == QLatin1String("timeline") ? QStringLiteral("timeline") : QStringLiteral("list");
     mMuteRecurring = group.readEntry(QStringLiteral("muteRecurring"), true);
     mShowNext = group.readEntry(QStringLiteral("showNext"), false);
+    mShowCard = group.readEntry(QStringLiteral("showCard"), true);
+    mPanelPosition = group.readEntry(QStringLiteral("panelPosition"), QStringLiteral("overlay")) == QLatin1String("left") ? QStringLiteral("left") : QStringLiteral("overlay");
+    mMonthWeeks = group.readEntry(QStringLiteral("monthWeeks"), QStringLiteral("month")) == QLatin1String("six") ? QStringLiteral("six") : QStringLiteral("month");
+}
+
+QString PimCalendarsModel::monthWeeks() const
+{
+    return mMonthWeeks;
+}
+
+void PimCalendarsModel::setMonthWeeks(const QString &weeks)
+{
+    const QString value = weeks == QLatin1String("six") ? QStringLiteral("six") : QStringLiteral("month");
+    if (value != mMonthWeeks) {
+        mMonthWeeks = value;
+        Q_EMIT monthWeeksChanged();
+    }
+}
+
+QString PimCalendarsModel::panelPosition() const
+{
+    return mPanelPosition;
+}
+
+void PimCalendarsModel::setPanelPosition(const QString &position)
+{
+    const QString value = position == QLatin1String("left") ? QStringLiteral("left") : QStringLiteral("overlay");
+    if (value != mPanelPosition) {
+        mPanelPosition = value;
+        Q_EMIT panelPositionChanged();
+    }
+}
+
+bool PimCalendarsModel::showCard() const
+{
+    return mShowCard;
+}
+
+void PimCalendarsModel::setShowCard(bool show)
+{
+    if (show != mShowCard) {
+        mShowCard = show;
+        Q_EMIT showCardChanged();
+    }
 }
 
 bool PimCalendarsModel::muteRecurring() const
@@ -196,6 +240,18 @@ void PimCalendarsModel::saveConfig()
     }
     if (group.readEntry("showNext", false) != mShowNext) {
         group.writeEntry("showNext", mShowNext);
+        changed = true;
+    }
+    if (group.readEntry("showCard", true) != mShowCard) {
+        group.writeEntry("showCard", mShowCard);
+        changed = true;
+    }
+    if (group.readEntry("panelPosition", QStringLiteral("overlay")) != mPanelPosition) {
+        group.writeEntry("panelPosition", mPanelPosition);
+        changed = true;
+    }
+    if (group.readEntry("monthWeeks", QStringLiteral("month")) != mMonthWeeks) {
+        group.writeEntry("monthWeeks", mMonthWeeks);
         changed = true;
     }
     if (changed) {
