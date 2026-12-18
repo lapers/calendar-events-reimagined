@@ -90,20 +90,25 @@ Done. Click the clock.
 ### The month
 
 - **Today stands out.** Its cell is tinted and says *Today*.
-- **Colours match your calendars.** The same colours as on your phone.
-- **All-day entries** are filled blocks.
+- **Next meeting on top.** The header shows the meeting running now or next today, *in 12 min*, with a **Join** button.
+- **Colours match your calendars.** The same colours as on your phone, made darker or lighter where needed so text stays readable.
+- **All-day entries** and **tasks** sit on a light fill of their calendar's colour.
+- **Trips and conferences** that last several days are one bar across the week.
 - **Tasks have a box.** Click it to mark the task done.
-- **Cancelled meetings** and **done tasks** are struck through.
-- **Repeating meetings are dimmed.** One-off things stand out.
+- **Cancelled meetings are gone**, a single cancelled one from a series too. **Done tasks** are struck through.
+- **Repeating meetings are dimmed.** One-off things come first and stand out.
 - **Late tasks** sit on today as one line: *3 overdue tasks*.
+- **Fresh when you look.** Opening the clock asks your calendars to sync (at most every 5 minutes), so a change made on the phone shows up without waiting for the next scheduled sync.
+- **An account stopped syncing?** A bar on top says so, for example *Google Groupware (me@example.com) is not updating. Since 12/12: Failed to refresh tokens*, with **Sign in again…**. You also get one desktop notification. The bar goes away by itself after the next good sync; one failed sync (a network hiccup) says nothing.
 
 ### A day
 
 Click a day. A panel opens.
 
-- **List:** everything on that day. Late tasks have their own group.
-- **Timeline:** the hours of the day. Meetings are drawn to scale.
-- **Next:** an optional line on top, like *Next: Team sync in 35 min*.
+- **Add:** type *Lunch 13:00* or *Call 9am tomorrow*, pick Event or Task, press Enter. The line under the field says what Enter will do. The calendar you used last is picked for you.
+- **List:** everything on that day, the start time on a pill of the calendar's colour. Late tasks have their own group with **To today** and **Tomorrow** on hover, and **Move all to today**.
+- **Timeline:** the hours of the day, from the first meeting to the last. Meetings are drawn to scale.
+- **Open tasks:** an optional line on top, like *3 tasks open today*.
 
 The panel can also sit left of the month and stay open, like in the standard clock. See [Settings](#settings).
 
@@ -112,28 +117,31 @@ The panel can also sit left of the month and stay open, like in the standard clo
 Click an entry in the month. A card opens next to it.
 
 - **When and how often.** *Recurs weekly on Tue*.
-- **Join.** One button for Teams, Google Meet, Zoom, Jitsi, Webex and Whereby links, with *in 4 days* next to it.
+- **Join.** One button for Teams, Google Meet, Zoom, Jitsi, Webex and Whereby links, with *in 4 days* next to it. Found wherever the calendar keeps the link, Google's own meeting field included. **By phone** when Google adds dial-in numbers.
 - **Place** with a link to the map.
-- **Description** with working links.
-- **People** and their answers: green yes, orange maybe, red no, grey no answer yet.
+- **Description** with working links and e-mail addresses. Formatting from Google or Outlook is kept; images and scripts are not.
+- **Links and attachments** of the entry.
+- **People** and their answers: ✓ yes, ? maybe, ✕ no, · no answer yet. The first six are shown; *+N more* shows the rest. The full address is in the tooltip.
 - **Reminders.**
 
-Click **Edit…** to change it. The entry opens in the day list:
+Click **Edit…** to change it. The entry opens in the day list, lights up for a moment, and its title is ready to type:
 
 - Click a value to change it: title, time, place, description, reminders, calendar, priority.
-- It is saved when you leave the field.
-- For a repeating meeting you choose first: **Only this one** or **All of them**.
+- It is saved when you leave the field. Esc cancels.
+- For a repeating meeting you choose first: **Only** that date or **All of them**.
 
 Prefer no card? Turn it off in the settings. Then a click opens the entry right in the day list.
 
 ### Right-click anything
+
+Or hover a row in the day list and click **⋯**.
 
 - **Edit…:** change it in the day list.
 - **Mark done** or **Mark not done**.
 - **Postpone to tomorrow.**
 - **Move to today**, **tomorrow** or **a date** for late tasks.
 - **Delete.** For repeating meetings: one time or all of them.
-- **Undo.** A bar shows up after a delete.
+- **Undo.** A bar says what happened (*Moved “Renew passport” to tomorrow*) and has Undo, for deletes, done, moves and new entries. If saving fails, it has **Retry**.
 - **Open in Merkuro** for everything else.
 
 ### Keyboard
@@ -158,6 +166,8 @@ Right-click the clock → **Configure Digital Clock…** → **Calendar Events R
 | Days a late task stays on today | 7 (0 turns it off) |
 | Day panel | Over the month, opens on a click (or: left of the month, always shown) |
 | Weeks in the month | As many as the month needs, 4 to 6 (or: always 6) |
+| Text in the month | Normal (or: small, for more lines per day; large, easier to read) |
+| Dates | As the system (or: 17 Dec, Dec 17, 17.12, 17/12, 12/17, ISO 12-17, or your own format). The year is shown only for another year |
 | A day opens as | List |
 | Dim repeating meetings | on |
 | Show a card when an entry is clicked | on |
@@ -256,7 +266,7 @@ The new popup is made from the clock already on your system. It is only used whe
 <summary><b>Fixes over the original plugin</b></summary>
 
 - **Colours stay put.** The original wrote random colours into your calendars. CalDAV and Google then changed them on every device.
-- **No double meetings.** A moved or cancelled meeting in a series showed twice. Now it shows once.
+- **No double meetings.** A moved meeting in a series showed twice. Now it shows once; a cancelled one not at all.
 - **No empty clock.** Re-added calendars get new IDs. The old plugin then showed nothing. Now it shows all calendars and logs which IDs are gone.
 - **Clear errors.** Every failure is logged with what was being done and on which entry.
 

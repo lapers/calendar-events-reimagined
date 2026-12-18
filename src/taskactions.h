@@ -38,6 +38,10 @@ class TaskActions : public QObject
     Q_PROPERTY(QString panelPosition READ panelPosition NOTIFY defaultDayViewChanged)
     /// [PIMEventsPlugin] monthWeeks: "month" (default) or "six".
     Q_PROPERTY(QString monthWeeks READ monthWeeks NOTIFY defaultDayViewChanged)
+    /// [PIMEventsPlugin] monthText: "small", "normal" (default) or "large".
+    Q_PROPERTY(QString monthText READ monthText NOTIFY defaultDayViewChanged)
+    /// [PIMEventsPlugin] dateFormat: empty (the system's) or a Qt date format.
+    Q_PROPERTY(QString dateFormat READ dateFormat NOTIFY defaultDayViewChanged)
     /// Whether the last delete can still be undone.
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY canUndoChanged)
     /// For screenshots: PIMEVENTS_REIMAGINED_DEMO_STATE, e.g. "month",
@@ -60,8 +64,21 @@ public:
     /// Calendar (collection id) the entry is in, 0 if unknown; answered by calendarFound().
     Q_INVOKABLE void findCalendar(const QString &title, const QDateTime &end);
 
+    /// Creates an event (kind 1, one hour, or all day without @p hasTime) or a
+    /// task (kind 2, due at @p start, or on its day without @p hasTime) in
+    /// calendar @p calendarId. Answered by created() or failed(); Undo deletes it.
+    Q_INVOKABLE void create(int kind, const QString &title, const QDateTime &start, bool hasTime, qint64 calendarId);
+    /// How many calendars are chosen in the settings ([PIMEventsPlugin] calendars).
+    Q_INVOKABLE int chosenCalendarCount() const;
+    /// The calendar the last entry of this kind was created in (0 if none).
+    Q_INVOKABLE qint64 lastCalendar(int kind) const;
+    /// Reads a quick-add line: title, date (Date), hasTime, start (Date). See QuickAdd::parse.
+    Q_INVOKABLE QVariantMap parseQuickAdd(const QString &text, const QDate &day) const;
+
     Q_INVOKABLE void setCompleted(const QString &title, const QDateTime &end, bool completed);
     Q_INVOKABLE void moveTask(const QString &title, const QDateTime &end, const QDate &date);
+    /// Moves several tasks (lists of titles and due times) to @p date; one Undo puts them all back.
+    Q_INVOKABLE void moveTasks(const QStringList &titles, const QVariantList &ends, const QDate &date);
     Q_INVOKABLE void edit(const QString &title, const QDateTime &end, const QString &newTitle, const QDateTime &newStart, bool allDay, qint64 calendarId);
     Q_INVOKABLE void deleteEntry(const QString &title, const QDateTime &end);
     Q_INVOKABLE void deleteOccurrence(const QString &title, const QDateTime &end, const QDateTime &occurrenceStart);
@@ -84,6 +101,14 @@ public:
     [[nodiscard]] bool showCard() const;
     [[nodiscard]] QString panelPosition() const;
     [[nodiscard]] QString monthWeeks() const;
+    [[nodiscard]] QString monthText() const;
+    /// A stored month text size, or "normal" for anything else.
+    [[nodiscard]] static QString monthTextSize(const QString &value);
+    [[nodiscard]] QString dateFormat() const;
+    /// Qt format for a short date (see DateFormats::shortFormat).
+    Q_INVOKABLE QString shortDateFormat(bool otherYear) const;
+    /// Qt format for a date with its weekday, in the order of the setting.
+    Q_INVOKABLE QString longDateFormat(bool abbreviated, bool otherYear) const;
     [[nodiscard]] bool canUndo() const;
     [[nodiscard]] QString demoState() const;
     [[nodiscard]] QString demoShot() const;
@@ -99,15 +124,20 @@ Q_SIGNALS:
     /// joinService, url, kind, priority, completed.
     void detailsReady(const QString &title, double endMs, const QVariantMap &details);
     void saved(const QString &title, const QString &field);
+    /// A task action was saved and can be undone: "done", "notDone" or "moved" (to @p date).
+    void taskChanged(const QString &title, const QString &action, const QDate &date);
+    void created(const QString &title, const QDateTime &start, bool hasTime);
     void defaultDayViewChanged();
     void canUndoChanged();
 
 private:
     using ItemCallback = std::function<void(Akonadi::Item &item, const KCalendarCore::Incidence::Ptr &incidence)>;
     /// Fetches the entry's item and runs @p change on a copy of its incidence; then saves it.
-    void modify(const QString &title, const QDateTime &end, const QString &what, const ItemCallback &change, bool needTask = false);
+    using UndoFn = std::function<void()>;
+    /// With @p onSaved: once the change is stored, @p onSaved gets the function that puts the old incidence back.
+    void modify(const QString &title, const QDateTime &end, const QString &what, const ItemCallback &change, bool needTask = false, const std::function<void(UndoFn)> &onSaved = {});
     void withItem(qint64 itemId, const QString &title, const QString &what, const std::function<void(const Akonadi::Item &)> &use);
-    void save(Akonadi::Item item, const KCalendarCore::Incidence::Ptr &incidence, const QString &title, const QString &what);
+    void save(Akonadi::Item item, const KCalendarCore::Incidence::Ptr &incidence, const QString &title, const QString &what, const std::function<void()> &onSaved = {});
     void setUndo(std::function<void()> undo, const QString &title);
 
     std::function<void()> mUndo;

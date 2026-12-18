@@ -151,6 +151,13 @@ const QMultiHash<QDate, CalendarEvents::EventData> &EventDataVisitor::results() 
 
 bool EventDataVisitor::visit(const KCalendarCore::Incidence::Ptr &incidence, CalendarEvents::EventData::EventType type)
 {
+    // A cancelled meeting or cancelled occurrence is not shown at all (the
+    // owner, 2026-12-16: struck-through entries stay forever, a cancelled
+    // series without an end for years). A cancelled exception still hides
+    // its occurrence of the series (see explodeIncidenceOccurences).
+    if (type == CalendarEvents::EventData::Event && IncidenceFlags::isCancelled(incidence)) {
+        return true;
+    }
     CalendarEvents::EventData data = incidenceData(incidence);
     data.setEventType(type);
     if (incidence->type() == KCalendarCore::IncidenceBase::TypeTodo) {

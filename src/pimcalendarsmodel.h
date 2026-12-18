@@ -35,6 +35,11 @@ class PimCalendarsModel : public QSortFilterProxyModel
     /// How many weeks the month shows: "month" (only the weeks the month
     /// uses, 4 to 6) or "six" (always 6, like the stock clock).
     Q_PROPERTY(QString monthWeeks READ monthWeeks WRITE setMonthWeeks NOTIFY monthWeeksChanged)
+    /// Text size in the month's cells: "small", "normal" (default, the theme's
+    /// small font) or "large".
+    Q_PROPERTY(QString monthText READ monthText WRITE setMonthText NOTIFY monthTextChanged)
+    /// Short dates: empty for the system's format, or a Qt date format (see DateFormats).
+    Q_PROPERTY(QString dateFormat READ dateFormat WRITE setDateFormat NOTIFY dateFormatChanged)
 public:
     enum Roles {
         CollectionIdRole = Qt::UserRole + 1,
@@ -64,6 +69,13 @@ public:
     void setPanelPosition(const QString &position);
     [[nodiscard]] QString monthWeeks() const;
     void setMonthWeeks(const QString &weeks);
+    [[nodiscard]] QString monthText() const;
+    void setMonthText(const QString &size);
+    [[nodiscard]] QString dateFormat() const;
+    void setDateFormat(const QString &format);
+    /// Today and the same day last year written in a format ("17 Dec  ·  17 Dec 2025"),
+    /// for the examples in the settings.
+    Q_INVOKABLE QString sampleDate(const QString &format) const;
 
 Q_SIGNALS:
     void overdueDaysChanged();
@@ -73,6 +85,8 @@ Q_SIGNALS:
     void showCardChanged();
     void panelPositionChanged();
     void monthWeeksChanged();
+    void dateFormatChanged();
+    void monthTextChanged();
 
 public Q_SLOTS:
     void setChecked(qint64 collectionId, bool checked);
@@ -88,4 +102,6 @@ private:
     bool mShowCard = true;
     QString mPanelPosition = QStringLiteral("overlay");
     QString mMonthWeeks = QStringLiteral("month");
+    QString mDateFormat;
+    QString mMonthText = QStringLiteral("normal");
 };

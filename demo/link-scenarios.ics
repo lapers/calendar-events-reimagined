@@ -1,0 +1,124 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Calendar Events Reimagined//Link scenarios//EN
+BEGIN:VTIMEZONE
+TZID:Europe/Kyiv
+BEGIN:STANDARD
+DTSTART:19701025T040000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+TZOFFSETFROM:+0300
+TZOFFSETTO:+0200
+TZNAME:EET
+END:STANDARD
+BEGIN:DAYLIGHT
+DTSTART:19700329T030000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0300
+TZNAME:EEST
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:scn-kgapi
+DTSTAMP:20261201T000000Z
+SUMMARY:Daily meeting (Google)
+DTSTART;TZID=Europe/Kyiv:20261214T133000
+DTEND;TZID=Europe/Kyiv:20261214T140000
+X-KDE-LIBKGAPI-EventHangoutLink:https://meet.google.com/dem-oabc-xyz
+ORGANIZER:mailto:lead@example.org
+ATTENDEE;PARTSTAT=ACCEPTED:mailto:lead@example.org
+ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:designer.one@example.com
+ATTENDEE;PARTSTAT=ACCEPTED:mailto:dev.two@example.net
+ATTENDEE;PARTSTAT=DECLINED:mailto:qa@example.org
+X-DEMO-CALENDAR:Work
+X-DEMO-COLOR:#3daee9
+END:VEVENT
+BEGIN:VEVENT
+UID:scn-google-block
+DTSTAMP:20261201T000000Z
+SUMMARY:Budget review
+DTSTART;TZID=Europe/Kyiv:20261214T160000
+DTEND;TZID=Europe/Kyiv:20261214T170000
+DESCRIPTION:Bring the Q4 numbers.\n\n-::~:~::~:~:~:~:~:~:~:~:~:~:~:~:~:~:~
+ :~:~:~:~:~:~:~:~:~:~:~:~:~\n:~:~:~:~:~:~:~:~::~:~::-\nJoin with Google Me
+ et: https://meet.google.com/pn\nd-xqwe-rty\nOr dial: (US) +1 555-0100 PIN
+ : 123 456#\nMore phone numb\ners: https://tel.meet/pnd-xqwe-rty?pin=12345
+ \n6&hs=7\n\nLearn more abo\nut Meet at: https://support.google.com/a/user
+ s/answer/9282720\n\nPlease do \nnot edit this section.\n-::~:~::~:~:~:~:~
+ :~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~\n:~:~:~:~:~:~:~:~:~:~:~:~:~:~::~:~::-
+X-DEMO-CALENDAR:Work
+X-DEMO-COLOR:#3daee9
+END:VEVENT
+BEGIN:VEVENT
+UID:scn-teams
+DTSTAMP:20261201T000000Z
+SUMMARY:Vendor check-in
+DTSTART;TZID=Europe/Kyiv:20261216T110000
+DTEND;TZID=Europe/Kyiv:20261216T113000
+DESCRIPTION:______________________________________________________________
+ __________________\nMicrosoft Teams meeting\nJoin on your computer, mobil
+ e app or room device\nClick here to join the meeting<https://teams.micros
+ oft.com/l/meetup-join/19%3ameeting_ZmFrZS1kZW1v%40thread.v2/0?context=%7b
+ %22Tid%22%3a%22demo%22%7d>\nMeeting ID: 312 445 778 901\nPasscode: Xy7Kp2
+ \nDownload Teams<https://www.microsoft.com/microsoft-teams/download-app> 
+ | Join on the web<https://www.microsoft.com/microsoft-teams/join-a-meetin
+ g>\n\n\n\n_______________________________________________________________
+ _________________
+ORGANIZER;CN=Vendor PM:mailto:pm@vendor.example
+ATTENDEE;CN=Vendor PM;PARTSTAT=ACCEPTED:mailto:pm@vendor.example
+ATTENDEE;CN=You;PARTSTAT=TENTATIVE:mailto:you@example.org
+X-DEMO-CALENDAR:Work
+X-DEMO-COLOR:#3daee9
+END:VEVENT
+BEGIN:VEVENT
+UID:scn-html
+DTSTAMP:20261201T000000Z
+SUMMARY:Planning 2027
+DTSTART;TZID=Europe/Kyiv:20261218T100000
+DTEND;TZID=Europe/Kyiv:20261218T113000
+LOCATION:Room 4\, 12 Green Street\, Kyiv
+DESCRIPTION:<b>Agenda</b><br><ul><li>Hiring plan</li><li>Office move &amp;
+  budget</li></ul><p>Notes: <a href="https://www.google.com/url?q=https://
+ docs.example.org/notes/planning&amp;sa=D&amp;source=calendar">planning no
+ tes</a> and the old list at https://wiki.example.org/%D0%BF%D0%BB%D0%B0%D
+ 0%BD%D0%B8/%D1%80%D1%96%D0%BA-2027</p><img src="https://tracker.example/p
+ ixel.png"><script>alert(1)</script>
+URL:https://intranet.example.org/events/planning-2027
+ATTACH;FMTTYPE=application/pdf;X-LABEL=Budget draft.pdf:https://files.example.org/budget-draft.pdf
+ATTACH:https://docs.example.org/spreadsheets/d/1AbCdEf/edit
+X-DEMO-CALENDAR:Work
+X-DEMO-COLOR:#3daee9
+END:VEVENT
+BEGIN:VEVENT
+UID:scn-zoom
+DTSTAMP:20261201T000000Z
+SUMMARY:Supplier demo
+DTSTART;TZID=Europe/Kyiv:20261217T150000
+DTEND;TZID=Europe/Kyiv:20261217T160000
+CONFERENCE;VALUE=URI;FEATURE=VIDEO;LABEL=Zoom:https://example.zoom.us/j/81234567890?pwd=ZGVtbw
+DESCRIPTION:Catalogue: https://shop.example.com.ua/?keywords=%D0%90%D1%82%
+ D0%BB%D0%B0%D1%81%20%D1%82%D1%96%D0%BB%D0%B0%20%D0%BB%D1%8E%D0%B4%D0%B8%D
+ 0%BD%D0%B8 (see page 4).\nQuestions by mail: sales@example.com
+X-DEMO-CALENDAR:Work
+X-DEMO-COLOR:#3daee9
+END:VEVENT
+BEGIN:VEVENT
+UID:scn-only-link
+DTSTAMP:20261201T000000Z
+SUMMARY:Architecture sync
+DTSTART;TZID=Europe/Kyiv:20261216T150000
+DTEND;TZID=Europe/Kyiv:20261216T160000
+LOCATION:https://meet.jit.si/ArchitectureSync
+DESCRIPTION:https://meet.jit.si/ArchitectureSync
+X-DEMO-CALENDAR:Work
+X-DEMO-COLOR:#3daee9
+END:VEVENT
+BEGIN:VTODO
+UID:scn-task-link
+DTSTAMP:20261201T000000Z
+SUMMARY:Read https://pub.example.dev/packages/http before the call
+DUE;VALUE=DATE:20261217
+X-DEMO-CALENDAR:Personal
+X-DEMO-COLOR:#f67400
+END:VTODO
+END:VCALENDAR

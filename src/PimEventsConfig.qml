@@ -71,6 +71,80 @@ KCMUtils.ScrollViewKCM {
             }
         }
         QQC2.ComboBox {
+            Kirigami.FormData.label: i18nc("@label:listbox", "Text in the month:")
+            textRole: "text"
+            valueRole: "value"
+            model: [
+                { text: i18nc("@item:inlistbox text size in the month's cells", "Small (more lines per day)"), value: "small" },
+                { text: i18nc("@item:inlistbox text size in the month's cells", "Normal"), value: "normal" },
+                { text: i18nc("@item:inlistbox text size in the month's cells", "Large (easier to read)"), value: "large" },
+            ]
+            // From the array: indexOfValue() is not ready while the combo is built.
+            Component.onCompleted: currentIndex = Math.max(0, model.findIndex(m => m.value === calendarModel.monthText))
+            onActivated: {
+                calendarModel.monthText = currentValue;
+                pimEventsConfig.configurationChanged();
+            }
+        }
+        QQC2.ComboBox {
+            id: dateFormatCombo
+            Kirigami.FormData.label: i18nc("@label:listbox", "Dates:")
+            readonly property var presets: ["", "d MMM", "MMM d", "dd.MM", "dd/MM", "MM/dd", "yyyy-MM-dd"]
+            // As wide as its longest example, so no choice is cut off.
+            implicitContentWidthPolicy: QQC2.ComboBox.WidestText
+            // Each choice shows today's date in it; the last one opens a field.
+            textRole: "text"
+            valueRole: "value"
+            model: presets.map(f => ({
+                text: f === "" ? i18nc("@item:inlistbox date format, %1 is today's date in it", "As the system: %1", calendarModel.sampleDate(""))
+                               : calendarModel.sampleDate(f),
+                value: f
+            })).concat([{ text: i18nc("@item:inlistbox date format", "Your own format…"), value: "custom" }])
+            // From the list itself: indexOfValue() is not ready while the combo is created.
+            Component.onCompleted: currentIndex = presets.indexOf(calendarModel.dateFormat) >= 0 ? presets.indexOf(calendarModel.dateFormat) : presets.length
+            onActivated: {
+                if (currentValue === "custom") {
+                    customDateFormat.forceActiveFocus();
+                    calendarModel.dateFormat = customDateFormat.text;
+                } else {
+                    calendarModel.dateFormat = currentValue;
+                }
+                pimEventsConfig.configurationChanged();
+            }
+        }
+        ColumnLayout {
+            visible: dateFormatCombo.currentValue === "custom"
+            spacing: Kirigami.Units.smallSpacing
+            RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+                QQC2.TextField {
+                    id: customDateFormat
+                    text: dateFormatCombo.presets.indexOf(calendarModel.dateFormat) >= 0 ? "d MMM" : calendarModel.dateFormat
+                    placeholderText: "d MMM"
+                    Accessible.name: i18nc("@label:textbox", "Your own date format")
+                    onTextEdited: {
+                        calendarModel.dateFormat = text;
+                        pimEventsConfig.configurationChanged();
+                    }
+                }
+                QQC2.Label {
+                    // Width of a long example, so the field does not move while typing.
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+                    readonly property bool usable: customDateFormat.text.indexOf("d") >= 0 && customDateFormat.text.indexOf("M") >= 0
+                    text: usable ? calendarModel.sampleDate(customDateFormat.text)
+                                 : i18nc("@info", "needs d and M")
+                    color: usable ? Kirigami.Theme.textColor : Kirigami.Theme.negativeTextColor
+                }
+            }
+            QQC2.Label {
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+                wrapMode: Text.Wrap
+                font: Kirigami.Theme.smallFont
+                opacity: 0.7
+                text: i18nc("@info", "d day, dd day with a zero, M month, MM month with a zero, MMM short month name, MMMM full name, ddd weekday, yyyy year (shown only for another year). Text in 'quotes' is kept as it is.")
+            }
+        }
+        QQC2.ComboBox {
             id: dayViewCombo
             Kirigami.FormData.label: i18nc("@label:listbox", "Day opens as:")
             textRole: "text"

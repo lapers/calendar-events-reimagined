@@ -23,6 +23,8 @@ ColumnLayout {
     required property var view
     required property var entry
     required property date day
+    // "Edit…" opened it: the title starts in edit mode.
+    property bool startEditing: false
 
     property var info: null
     // "occurrence" or "all", asked once per unfolding of a recurring entry.
@@ -36,7 +38,21 @@ ColumnLayout {
 
     spacing: Kirigami.Units.smallSpacing
 
-    Component.onCompleted: view.taskActions.requestDetails(entry.title, entry.endDateTime)
+    Component.onCompleted: {
+        view.taskActions.requestDetails(entry.title, entry.endDateTime);
+        if (startEditing) {
+            editing = "title";
+            view.editRequested = false;
+        }
+    }
+
+    // Editable values light up under the pointer, so it is clear a click changes them.
+    component EditableBackground: Rectangle {
+        required property bool hovered
+        radius: Kirigami.Units.cornerRadius
+        color: hovered ? Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, 0.18) : "transparent"
+        border.color: hovered ? Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.highlightColor, 0.5) : "transparent"
+    }
 
     Connections {
         target: details.view.taskActions
@@ -92,10 +108,21 @@ ColumnLayout {
                 height: occurrenceButton.height
                 verticalAlignment: Text.AlignVCenter
             }
+            // The safer choice is first and has the focus: Enter changes only this one.
             PlasmaComponents.Button {
                 id: occurrenceButton
-                text: i18nc("@action:button", "Only this one")
+                text: i18nc("@action:button %1 is a date", "Only %1", details.view.formatShortDate(details.entry.startDateTime))
                 onClicked: details.chooseScope("occurrence")
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+                Connections {
+                    target: details
+                    function onPendingChanged() {
+                        if (details.pending !== null) {
+                            occurrenceButton.forceActiveFocus();
+                        }
+                    }
+                }
             }
             PlasmaComponents.Button {
                 text: i18nc("@action:button", "All of them")
@@ -141,113 +168,40 @@ ColumnLayout {
         textFormat: Text.PlainText
         Accessible.role: Accessible.Button
         Accessible.name: i18nc("@action:button", "Change time: %1", text)
+        leftPadding: 3
+        rightPadding: 3
+        background: EditableBackground {
+            hovered: whenArea.containsMouse
+        }
+        PlasmaComponents.ToolTip.text: i18nc("@info:tooltip", "Click to change. Saved when you leave the field; Esc cancels.")
+        PlasmaComponents.ToolTip.visible: whenArea.containsMouse
+        PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay * 2
         MouseArea {
+            id: whenArea
             anchors.fill: parent
+            hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: details.beginTimes()
         }
     }
     // The time editor is built only while it is open (it is heavy).
-    property date editStart
-    property date editEnd
-    property bool editAllDay
-
     function beginTimes() {
-        editStart = isTask ? entry.endDateTime : entry.startDateTime;
-        editEnd = entry.endDateTime;
-        editAllDay = entry.isAllDay;
         editing = "times";
-    }
-    function setEditDate(d) {
-        const length = editEnd - editStart;
-        editStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), editStart.getHours(), editStart.getMinutes());
-        editEnd = new Date(editStart.getTime() + length);
-    }
-    function setEditStart(h, m) {
-        const length = editEnd - editStart;
-        editStart = new Date(editStart.getFullYear(), editStart.getMonth(), editStart.getDate(), h, m);
-        editEnd = new Date(editStart.getTime() + length);
-    }
-    function setEditEnd(h, m) {
-        editEnd = new Date(editStart.getFullYear(), editStart.getMonth(), editStart.getDate(), h, m);
-    }
-    function finishTimes() {
-        editing = "";
-        commit("times", { start: editStart, end: editEnd, allDay: editAllDay });
     }
 
     Loader {
         Layout.fillWidth: true
         active: details.editing === "times"
         visible: active
-        sourceComponent: Flow {
-            spacing: Kirigami.Units.smallSpacing
-
-            PlasmaComponents.Button {
-                icon.name: "view-calendar-day"
-                text: details.editStart.toLocaleDateString(Qt.locale(), Locale.ShortFormat)
-                onClicked: datePopupLoader.active = true
+        sourceComponent: TimeEditor {
+            view: details.view
+            entry: details.entry
+            Component.onCompleted: focusFirst()
+            onAccepted: value => {
+                details.editing = "";
+                details.commit("times", value);
             }
-            PlasmaComponents.SpinBox {
-                visible: !details.editAllDay
-                from: 0; to: 23
-                value: details.editStart.getHours()
-                Accessible.name: i18nc("@label:spinbox", "Start hour")
-                onValueModified: details.setEditStart(value, details.editStart.getMinutes())
-            }
-            PlasmaComponents.SpinBox {
-                visible: !details.editAllDay
-                from: 0; to: 59; stepSize: 5
-                value: details.editStart.getMinutes()
-                textFromValue: (v, locale) => String(v).padStart(2, "0")
-                Accessible.name: i18nc("@label:spinbox", "Start minute")
-                onValueModified: details.setEditStart(details.editStart.getHours(), value)
-            }
-            PlasmaComponents.Label {
-                visible: !details.editAllDay && !details.isTask
-                text: "–"
-            }
-            PlasmaComponents.SpinBox {
-                visible: !details.editAllDay && !details.isTask
-                from: 0; to: 23
-                value: details.editEnd.getHours()
-                Accessible.name: i18nc("@label:spinbox", "End hour")
-                onValueModified: details.setEditEnd(value, details.editEnd.getMinutes())
-            }
-            PlasmaComponents.SpinBox {
-                visible: !details.editAllDay && !details.isTask
-                from: 0; to: 59; stepSize: 5
-                value: details.editEnd.getMinutes()
-                textFromValue: (v, locale) => String(v).padStart(2, "0")
-                Accessible.name: i18nc("@label:spinbox", "End minute")
-                onValueModified: details.setEditEnd(details.editEnd.getHours(), value)
-            }
-            PlasmaComponents.CheckBox {
-                text: i18nc("@option:check", "All day")
-                checked: details.editAllDay
-                onToggled: details.editAllDay = checked
-            }
-            PlasmaComponents.Button {
-                text: i18nc("@action:button", "Done")
-                icon.name: "dialog-ok-apply"
-                onClicked: details.finishTimes()
-            }
-            PlasmaComponents.ToolButton {
-                text: i18nc("@action:button", "Cancel")
-                onClicked: details.editing = ""
-            }
-        }
-    }
-
-    // The date picker is created on first use.
-    Loader {
-        id: datePopupLoader
-        active: false
-        sourceComponent: DateAndTime.DatePopup {
-            value: details.editStart
-            Component.onCompleted: open()
-            onAccepted: details.setEditDate(value)
-            onClosed: Qt.callLater(() => datePopupLoader.active = false)
+            onCancelled: details.editing = ""
         }
     }
 
@@ -256,17 +210,25 @@ ColumnLayout {
         visible: details.info !== null && details.info.joinUrl !== ""
         spacing: Kirigami.Units.largeSpacing
 
-        PlasmaComponents.Button {
-            icon.name: "call-start"
-            text: details.info ? i18nc("@action:button %1 is a service like Microsoft Teams", "Join %1", details.info.joinService) : ""
-            highlighted: true
-            onClicked: Qt.openUrlExternally(details.info.joinUrl)
+        JoinButton {
+            service: details.info ? details.info.joinService : ""
+            url: details.info ? details.info.joinUrl : ""
+            primary: details.view.startsIn(details.entry).ended !== true
         }
         PlasmaComponents.Label {
             readonly property var countdown: details.view.startsIn(details.entry)
             text: countdown.text
             color: countdown.urgent ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
             textFormat: Text.PlainText
+        }
+        PlasmaComponents.ToolButton {
+            visible: details.info !== null && !!details.info.phoneUrl
+            text: i18nc("@action:button", "By phone")
+            icon.name: "call-start-symbolic"
+            onClicked: Qt.openUrlExternally(details.info.phoneUrl)
+            PlasmaComponents.ToolTip.text: i18nc("@info:tooltip", "Phone numbers and PIN to join by phone")
+            PlasmaComponents.ToolTip.visible: hovered
+            PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
     }
 
@@ -284,15 +246,30 @@ ColumnLayout {
         PlasmaComponents.Label {
             Layout.fillWidth: true
             readonly property bool empty: details.info === null || details.info.location === ""
-            text: empty ? i18nc("@action:button", "Add a place") : details.info.location
-            opacity: empty ? 0.6 : 1
+            text: empty ? i18nc("@action:button", "Add a place") : details.info.locationHtml
+            color: empty ? details.view.mutedTextColor : Kirigami.Theme.textColor
             wrapMode: Text.Wrap
-            textFormat: Text.PlainText
+            textFormat: empty ? Text.PlainText : Text.StyledText
             Accessible.role: Accessible.Button
+            leftPadding: 3
+            rightPadding: 3
+            background: EditableBackground {
+                hovered: placeArea.containsMouse && !parent.hoveredLink
+            }
             MouseArea {
+                id: placeArea
                 anchors.fill: parent
-                cursorShape: Qt.IBeamCursor
-                onClicked: details.editing = "location"
+                hoverEnabled: true
+                // Links stay clickable; elsewhere a click edits the place.
+                cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor
+                onClicked: mouse => {
+                    const link = parent.linkAt(mouse.x, mouse.y);
+                    if (link) {
+                        Qt.openUrlExternally(link);
+                    } else {
+                        details.editing = "location";
+                    }
+                }
             }
         }
     }
@@ -322,16 +299,21 @@ ColumnLayout {
     PlasmaComponents.Label {
         Layout.fillWidth: true
         visible: details.info !== null && details.editing !== "description"
-        readonly property bool empty: details.info === null || details.info.description === ""
-        text: empty ? i18nc("@action:button", "Add a description") : details.view.linkify(details.info.description)
+        readonly property bool empty: details.info === null || details.info.descriptionHtml === ""
+        text: empty ? i18nc("@action:button", "Add a description") : details.info.descriptionHtml
         textFormat: Text.StyledText
-        opacity: empty ? 0.6 : 0.9
+        color: empty ? details.view.mutedTextColor : Kirigami.Theme.textColor
         wrapMode: Text.Wrap
-        maximumLineCount: 8
-        elide: Text.ElideRight
         onLinkActivated: link => Qt.openUrlExternally(link)
+        leftPadding: 3
+        rightPadding: 3
+        background: EditableBackground {
+            hovered: descriptionArea.containsMouse && !parent.hoveredLink
+        }
         MouseArea {
+            id: descriptionArea
             anchors.fill: parent
+            hoverEnabled: true
             // Links stay clickable; elsewhere a click edits the text.
             cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor
             onClicked: mouse => {
@@ -351,15 +333,21 @@ ColumnLayout {
         wrapMode: TextEdit.Wrap
         Accessible.name: i18nc("@label:textbox", "Description")
         onVisibleChanged: if (visible) {
-            text = details.info ? details.info.description : "";
+            text = details.info ? details.info.descriptionEdit : "";
             forceActiveFocus();
         }
         onActiveFocusChanged: if (!activeFocus && details.editing === "description") {
             details.editing = "";
-            if (details.info && text !== details.info.description) {
+            if (details.info && text !== details.info.descriptionEdit) {
                 details.commit("description", text);
             }
         }
+    }
+
+    // ---- the entry's own link and attachments
+    EntryLinks {
+        Layout.fillWidth: true
+        info: details.info
     }
 
     // ---- people (read-only: changing them sends invitations)
@@ -382,29 +370,13 @@ ColumnLayout {
         PlasmaComponents.Label {
             text: i18nc("@info", "%1 of %2 accepted · %3 maybe", parent.counts.accepted, parent.total, parent.counts.tentative)
             font: Kirigami.Theme.smallFont
-            opacity: 0.8
+            color: details.view.mutedTextColor
         }
-        // Answers at a glance: accepted, maybe, no answer or declined.
-        Row {
+        AttendeeChips {
             Layout.fillWidth: true
-            height: Math.round(Kirigami.Units.smallSpacing * 1.5)
-            Repeater {
-                model: ["accepted", "tentative", "other"]
-                Rectangle {
-                    required property string modelData
-                    width: parent.parent.total > 0 ? parent.width * parent.parent.counts[modelData] / parent.parent.total : 0
-                    height: parent.height
-                    color: details.view.answerColor(modelData === "other" ? "none" : modelData)
-                }
-            }
-        }
-        PlasmaComponents.Label {
-            Layout.fillWidth: true
-            text: details.info ? details.info.attendees.map(a => a.name).join(", ") : ""
-            font: Kirigami.Theme.smallFont
-            wrapMode: Text.Wrap
-            opacity: 0.8
-            textFormat: Text.PlainText
+            view: details.view
+            attendees: details.info ? details.info.attendees : []
+            organizerEmail: details.info && details.info.organizerEmail ? details.info.organizerEmail : ""
         }
     }
 
@@ -467,14 +439,18 @@ ColumnLayout {
             valueRole: "id"
             Accessible.name: i18nc("@label:listbox", "Calendar")
             model: details.view.taskActions.calendars(details.isTask ? 2 : 1)
-            Connections {
-                target: details
-                function onInfoChanged() {
-                    if (details.info) {
-                        calendarCombo.currentIndex = calendarCombo.indexOfValue(details.info.calendarId);
+            // Found in the list itself (indexOfValue() is not ready while the
+            // combo is built, which left it empty); unknown: says so.
+            currentIndex: {
+                const id = details.info ? details.info.calendarId : 0;
+                for (let i = 0; i < model.length; ++i) {
+                    if (model[i].id == id) {
+                        return i;
                     }
                 }
+                return -1;
             }
+            displayText: currentIndex < 0 ? i18nc("@item:inlistbox no calendar chosen", "Calendar…") : currentText
             onActivated: details.view.taskActions.moveToCalendar(details.entry.title, details.entry.endDateTime, currentValue)
         }
         PlasmaComponents.ComboBox {
@@ -510,13 +486,5 @@ ColumnLayout {
             icon.name: "org.kde.merkuro.calendar"
             onClicked: details.view.taskActions.openInMerkuro()
         }
-    }
-
-    PlasmaComponents.Label {
-        Layout.fillWidth: true
-        text: i18nc("@info", "Click a value to change it. It is saved when you leave the field.")
-        font: Kirigami.Theme.smallFont
-        opacity: 0.6
-        wrapMode: Text.Wrap
     }
 }

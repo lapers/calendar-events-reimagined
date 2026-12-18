@@ -56,18 +56,28 @@ target_sources(pimcalendarsreimaginedplugin PRIVATE
     pimcalendarsmodel.cpp
     settingschangenotifier.cpp
     taskactions.cpp
+    accountwatch.cpp
     diagnostics.cpp
     ${loggingcategory_SRCS}
     pimcalendarsmodel.h
+    accountwatch.h
+    accountproblems.h
+    dateformats.h
     settingschangenotifier.h
     taskactions.h
     taskregistry.h
     itemedits.h
     meetinglinks.h
+    descriptiontext.h
+    entrytext.h
+    quickadd.h
 )
 target_link_libraries(pimcalendarsreimaginedplugin
     Qt::Core
+    Qt::DBus
     Qt::Qml
+    KF6::I18n
+    KF6::Notifications
     KPim6::AkonadiCore
     KPim6::AkonadiCalendar
     KPim6::CalendarUtils

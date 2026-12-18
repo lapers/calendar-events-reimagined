@@ -6,6 +6,8 @@
  */
 
 #include "pimcalendarsmodel.h"
+#include "dateformats.h"
+#include "pimeventsplugin_debug.h"
 #include "settingschangenotifier.h"
 
 #include <Akonadi/CollectionFetchScope>
@@ -18,6 +20,12 @@
 
 #include <KConfigGroup>
 #include <KSharedConfig>
+
+// A stored month text size, or "normal" for anything else (TaskActions reads it the same way).
+static QString monthTextSize(const QString &value)
+{
+    return value == QLatin1String("small") || value == QLatin1String("large") ? value : QStringLiteral("normal");
+}
 
 PimCalendarsModel::PimCalendarsModel(QObject *parent)
     : QSortFilterProxyModel(parent)
@@ -52,6 +60,45 @@ PimCalendarsModel::PimCalendarsModel(QObject *parent)
     mShowCard = group.readEntry(QStringLiteral("showCard"), true);
     mPanelPosition = group.readEntry(QStringLiteral("panelPosition"), QStringLiteral("overlay")) == QLatin1String("left") ? QStringLiteral("left") : QStringLiteral("overlay");
     mMonthWeeks = group.readEntry(QStringLiteral("monthWeeks"), QStringLiteral("month")) == QLatin1String("six") ? QStringLiteral("six") : QStringLiteral("month");
+    mDateFormat = group.readEntry(QStringLiteral("dateFormat"), QString());
+    mMonthText = monthTextSize(group.readEntry(QStringLiteral("monthText"), QStringLiteral("normal")));
+}
+
+QString PimCalendarsModel::monthText() const
+{
+    return mMonthText;
+}
+
+void PimCalendarsModel::setMonthText(const QString &size)
+{
+    const QString value = monthTextSize(size);
+    if (value != mMonthText) {
+        mMonthText = value;
+        Q_EMIT monthTextChanged();
+    }
+}
+
+QString PimCalendarsModel::dateFormat() const
+{
+    return mDateFormat;
+}
+
+void PimCalendarsModel::setDateFormat(const QString &format)
+{
+    const QString value = format.trimmed();
+    if (value != mDateFormat) {
+        mDateFormat = value;
+        Q_EMIT dateFormatChanged();
+    }
+}
+
+QString PimCalendarsModel::sampleDate(const QString &format) const
+{
+    // Today, then a date of last year: the year is written only for those.
+    const QLocale locale;
+    const QDate today = QDate::currentDate();
+    return locale.toString(today, DateFormats::shortFormat(format, locale, false)) + QStringLiteral("  ·  ")
+        + locale.toString(today.addYears(-1), DateFormats::shortFormat(format, locale, true));
 }
 
 QString PimCalendarsModel::monthWeeks() const
@@ -252,6 +299,17 @@ void PimCalendarsModel::saveConfig()
     }
     if (group.readEntry("monthWeeks", QStringLiteral("month")) != mMonthWeeks) {
         group.writeEntry("monthWeeks", mMonthWeeks);
+        changed = true;
+    }
+    if (group.readEntry("monthText", QStringLiteral("normal")) != mMonthText) {
+        group.writeEntry("monthText", mMonthText);
+        changed = true;
+    }
+    if (group.readEntry("dateFormat", QString()) != mDateFormat) {
+        if (!mDateFormat.isEmpty() && DateFormats::sanitized(mDateFormat).isEmpty()) {
+            qCWarning(PIMEVENTSPLUGIN_LOG) << "Date format" << mDateFormat << "has no day (d) or month (M): the system's format is used instead";
+        }
+        group.writeEntry("dateFormat", mDateFormat);
         changed = true;
     }
     if (changed) {

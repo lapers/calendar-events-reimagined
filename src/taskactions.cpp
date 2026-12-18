@@ -5,14 +5,18 @@
  */
 
 #include "taskactions.h"
+#include "dateformats.h"
 #include "diagnostics.h"
 #include "incidenceflags.h"
 #include "itemedits.h"
+#include "entrytext.h"
 #include "meetinglinks.h"
 #include "pimeventsplugin_debug.h"
+#include "quickadd.h"
 #include "settingschangenotifier.h"
 #include "taskregistry.h"
 
+#include <KCalendarCore/Event>
 #include <KCalendarCore/Todo>
 
 #include <Akonadi/ItemCreateJob>
@@ -32,6 +36,8 @@
 #include <QCoreApplication>
 #include <QProcess>
 #include <QTimeZone>
+
+#include <memory>
 
 TaskActions::TaskActions(QObject *parent)
     : QObject(parent)
@@ -99,6 +105,34 @@ QString TaskActions::monthWeeks() const
     return group.readEntry("monthWeeks", QStringLiteral("month")) == QLatin1String("six") ? QStringLiteral("six") : QStringLiteral("month");
 }
 
+QString TaskActions::monthTextSize(const QString &value)
+{
+    if (value == QLatin1String("small") || value == QLatin1String("large")) {
+        return value;
+    }
+    return QStringLiteral("normal");
+}
+
+QString TaskActions::monthText() const
+{
+    return monthTextSize(KConfigGroup(KSharedConfig::openConfig(), QStringLiteral("PIMEventsPlugin")).readEntry("monthText", QStringLiteral("normal")));
+}
+
+QString TaskActions::dateFormat() const
+{
+    return KConfigGroup(KSharedConfig::openConfig(), QStringLiteral("PIMEventsPlugin")).readEntry("dateFormat", QString());
+}
+
+QString TaskActions::shortDateFormat(bool otherYear) const
+{
+    return DateFormats::shortFormat(dateFormat(), QLocale(), otherYear);
+}
+
+QString TaskActions::longDateFormat(bool abbreviated, bool otherYear) const
+{
+    return DateFormats::longFormat(dateFormat(), QLocale(), abbreviated, otherYear);
+}
+
 QString TaskActions::panelPosition() const
 {
     const KConfigGroup group(KSharedConfig::openConfig(), QStringLiteral("PIMEventsPlugin"));
@@ -133,21 +167,24 @@ void TaskActions::withItem(qint64 itemId, const QString &title, const QString &w
     });
 }
 
-void TaskActions::save(Akonadi::Item item, const KCalendarCore::Incidence::Ptr &incidence, const QString &title, const QString &what)
+void TaskActions::save(Akonadi::Item item, const KCalendarCore::Incidence::Ptr &incidence, const QString &title, const QString &what, const std::function<void()> &onSaved)
 {
     item.setPayload<KCalendarCore::Incidence::Ptr>(incidence);
     auto job = new Akonadi::ItemModifyJob(item, this);
-    connect(job, &KJob::result, this, [this, job, itemId = item.id(), uid = incidence->uid(), title, what](KJob *) {
+    connect(job, &KJob::result, this, [this, job, itemId = item.id(), uid = incidence->uid(), title, what, onSaved](KJob *) {
         if (job->error()) {
             Diagnostics::error(what + QStringLiteral(" failed: saving item %1 (UID %2): %3").arg(itemId).arg(uid, job->errorString()));
             Q_EMIT failed(title, job->errorString());
             return;
         }
         qCInfo(PIMEVENTSPLUGIN_LOG).noquote() << what << "done, item" << itemId << "UID" << uid;
+        if (onSaved) {
+            onSaved();
+        }
     });
 }
 
-void TaskActions::modify(const QString &title, const QDateTime &end, const QString &what, const ItemCallback &change, bool needTask)
+void TaskActions::modify(const QString &title, const QDateTime &end, const QString &what, const ItemCallback &change, bool needTask, const std::function<void(UndoFn)> &onSaved)
 {
     const auto entry = TaskRegistry::find(title, end);
     if (entry.itemId <= 0 || (needTask && entry.kind != TaskRegistry::Task)) {
@@ -156,7 +193,7 @@ void TaskActions::modify(const QString &title, const QDateTime &end, const QStri
         return;
     }
     Diagnostics::breadcrumb(what + QStringLiteral(", item %1").arg(entry.itemId));
-    withItem(entry.itemId, title, what, [this, title, what, change, needTask](const Akonadi::Item &fetched) {
+    withItem(entry.itemId, title, what, [this, title, what, change, needTask, onSaved](const Akonadi::Item &fetched) {
         const auto original = fetched.hasPayload<KCalendarCore::Incidence::Ptr>() ? fetched.payload<KCalendarCore::Incidence::Ptr>() : KCalendarCore::Incidence::Ptr();
         if (!original || (needTask && original->type() != KCalendarCore::IncidenceBase::TypeTodo)) {
             Diagnostics::error(what + QStringLiteral(" failed: item %1 holds no %2").arg(fetched.id()).arg(needTask ? QStringLiteral("task") : QStringLiteral("incidence")));
@@ -167,7 +204,22 @@ void TaskActions::modify(const QString &title, const QDateTime &end, const QStri
         KCalendarCore::Incidence::Ptr copy(original->clone());
         Akonadi::Item item = fetched;
         change(item, copy);
-        save(item, copy, title, what);
+        if (!onSaved) {
+            save(item, copy, title, what);
+            return;
+        }
+        // Undo puts the incidence back as it was before this change.
+        const KCalendarCore::Incidence::Ptr before(original->clone());
+        save(item, copy, title, what, [this, onSaved, before, itemId = item.id(), title, what]() {
+            onSaved([this, before, itemId, title, what]() {
+                const QString undoWhat = QStringLiteral("Undoing: ") + what;
+                withItem(itemId, title, undoWhat, [this, before, title, undoWhat](const Akonadi::Item &current) {
+                    save(current, KCalendarCore::Incidence::Ptr(before->clone()), title, undoWhat, [this, title]() {
+                        Q_EMIT undone(title);
+                    });
+                });
+            });
+        });
     });
 }
 
@@ -188,7 +240,11 @@ void TaskActions::setCompleted(const QString &title, const QDateTime &end, bool 
                 todo->setCompleted(false);
             }
         },
-        true);
+        true,
+        [this, title, completed](UndoFn undo) {
+            setUndo(std::move(undo), title);
+            Q_EMIT taskChanged(title, completed ? QStringLiteral("done") : QStringLiteral("notDone"), QDate());
+        });
 }
 
 void TaskActions::moveTask(const QString &title, const QDateTime &end, const QDate &date)
@@ -201,7 +257,167 @@ void TaskActions::moveTask(const QString &title, const QDateTime &end, const QDa
         [date](Akonadi::Item &, const KCalendarCore::Incidence::Ptr &incidence) {
             ItemEdits::moveTaskToDate(incidence.staticCast<KCalendarCore::Todo>(), date);
         },
-        true);
+        true,
+        [this, title, date](UndoFn undo) {
+            setUndo(std::move(undo), title);
+            Q_EMIT taskChanged(title, QStringLiteral("moved"), date);
+        });
+}
+
+void TaskActions::moveTasks(const QStringList &titles, const QVariantList &ends, const QDate &date)
+{
+    if (titles.size() != ends.size() || titles.isEmpty()) {
+        return;
+    }
+    Diagnostics::breadcrumb(QStringLiteral("Moving %1 tasks to %2").arg(titles.size()).arg(date.toString(Qt::ISODate)));
+    // Undo functions of the moves that were stored; one Undo runs them all
+    // once every move has answered (stored or failed).
+    struct Batch {
+        QList<UndoFn> undos;
+        int waiting = 0;
+    };
+    auto batch = std::make_shared<Batch>();
+    batch->waiting = titles.size();
+    const QString label = titles.size() == 1 ? titles.constFirst() : QString::number(titles.size());
+    auto finishOne = [this, batch, label, date]() {
+        if (--batch->waiting > 0 || batch->undos.isEmpty()) {
+            return;
+        }
+        setUndo(
+            [undos = batch->undos]() {
+                for (const auto &undo : undos) {
+                    undo();
+                }
+            },
+            label);
+        Q_EMIT taskChanged(label, batch->undos.size() == 1 ? QStringLiteral("moved") : QStringLiteral("movedMany"), date);
+    };
+    // A failed move answers through failed(); count it as done for the batch.
+    auto failedConnection = std::make_shared<QMetaObject::Connection>();
+    *failedConnection = connect(this, &TaskActions::failed, this, [batch, finishOne, failedConnection, titles](const QString &title, const QString &) {
+        if (titles.contains(title)) {
+            finishOne();
+        }
+        if (batch->waiting <= 0) {
+            QObject::disconnect(*failedConnection);
+        }
+    });
+    for (int i = 0; i < titles.size(); ++i) {
+        const QString title = titles.at(i);
+        const QDateTime end = ends.at(i).toDateTime();
+        const QString what = QStringLiteral("Moving task \"%1\" (due %2) to %3").arg(title, end.toString(Qt::ISODate), date.toString(Qt::ISODate));
+        modify(
+            title,
+            end,
+            what,
+            [date](Akonadi::Item &, const KCalendarCore::Incidence::Ptr &incidence) {
+                ItemEdits::moveTaskToDate(incidence.staticCast<KCalendarCore::Todo>(), date);
+            },
+            true,
+            [batch, finishOne, failedConnection](UndoFn undo) {
+                batch->undos << std::move(undo);
+                finishOne();
+                if (batch->waiting <= 0) {
+                    QObject::disconnect(*failedConnection);
+                }
+            });
+    }
+}
+
+QVariantMap TaskActions::parseQuickAdd(const QString &text, const QDate &day) const
+{
+    const auto parsed = QuickAdd::parse(text, day);
+    const QDateTime start(parsed.date, parsed.time.isValid() ? parsed.time : QTime(0, 0));
+    return {
+        {QStringLiteral("title"), parsed.title},
+        {QStringLiteral("date"), QDateTime(parsed.date, QTime(0, 0))},
+        {QStringLiteral("hasTime"), parsed.time.isValid()},
+        {QStringLiteral("start"), start},
+    };
+}
+
+int TaskActions::chosenCalendarCount() const
+{
+    const KConfigGroup group(KSharedConfig::openConfig(), QStringLiteral("PIMEventsPlugin"));
+    return group.readEntry(QStringLiteral("calendars"), QList<qint64>()).size();
+}
+
+qint64 TaskActions::lastCalendar(int kind) const
+{
+    const KConfigGroup group(KSharedConfig::openConfig(), QStringLiteral("PIMEventsPlugin"));
+    const qint64 id = group.readEntry(kind == TaskRegistry::Task ? "lastTaskCalendar" : "lastEventCalendar", qint64(0));
+    // Only a calendar that still takes this kind of entry.
+    for (const QVariant &v : calendars(kind)) {
+        if (v.toMap().value(QStringLiteral("id")).toLongLong() == id) {
+            return id;
+        }
+    }
+    const QVariantList available = calendars(kind);
+    return available.isEmpty() ? 0 : available.constFirst().toMap().value(QStringLiteral("id")).toLongLong();
+}
+
+void TaskActions::create(int kind, const QString &title, const QDateTime &start, bool hasTime, qint64 calendarId)
+{
+    const bool isTask = kind == TaskRegistry::Task;
+    const QString what = QStringLiteral("Creating %1 \"%2\" at %3 (time %4) in calendar %5")
+                             .arg(isTask ? QStringLiteral("task") : QStringLiteral("event"), title, start.toString(Qt::ISODate))
+                             .arg(hasTime)
+                             .arg(calendarId);
+    Diagnostics::breadcrumb(what);
+    if (title.trimmed().isEmpty() || calendarId <= 0 || !start.isValid()) {
+        Diagnostics::error(what + QStringLiteral(" failed: %1").arg(title.trimmed().isEmpty() ? QStringLiteral("no title") : calendarId <= 0 ? QStringLiteral("no calendar") : QStringLiteral("no date")));
+        Q_EMIT failed(title, calendarId <= 0 ? QStringLiteral("no calendar takes this kind of entry") : QStringLiteral("nothing to save"));
+        return;
+    }
+    const QDateTime local(start.date(), hasTime ? start.time() : QTime(0, 0), QTimeZone::LocalTime);
+    KCalendarCore::Incidence::Ptr incidence;
+    QString mimeType;
+    if (isTask) {
+        KCalendarCore::Todo::Ptr todo(new KCalendarCore::Todo);
+        todo->setDtDue(local, true);
+        todo->setAllDay(!hasTime);
+        incidence = todo;
+        mimeType = KCalendarCore::Todo::todoMimeType();
+    } else {
+        KCalendarCore::Event::Ptr event(new KCalendarCore::Event);
+        event->setDtStart(local);
+        event->setDtEnd(hasTime ? local.addSecs(3600) : local);
+        event->setAllDay(!hasTime);
+        incidence = event;
+        mimeType = KCalendarCore::Event::eventMimeType();
+    }
+    incidence->setSummary(title.trimmed());
+
+    Akonadi::Item item;
+    item.setMimeType(mimeType);
+    item.setPayload<KCalendarCore::Incidence::Ptr>(incidence);
+    auto job = new Akonadi::ItemCreateJob(item, Akonadi::Collection(calendarId), this);
+    connect(job, &KJob::result, this, [this, job, kind, title = title.trimmed(), local, hasTime, calendarId, what, uid = incidence->uid()](KJob *) {
+        if (job->error()) {
+            Diagnostics::error(what + QStringLiteral(" failed: %1").arg(job->errorString()));
+            Q_EMIT failed(title, job->errorString());
+            return;
+        }
+        const Akonadi::Item createdItem = job->item();
+        qCInfo(PIMEVENTSPLUGIN_LOG).noquote() << what << "done, item" << createdItem.id() << "UID" << uid;
+        KConfigGroup group(KSharedConfig::openConfig(), QStringLiteral("PIMEventsPlugin"));
+        group.writeEntry(kind == TaskRegistry::Task ? "lastTaskCalendar" : "lastEventCalendar", calendarId);
+        group.sync();
+        setUndo(
+            [this, createdItem, title]() {
+                auto remove = new Akonadi::ItemDeleteJob(createdItem, this);
+                connect(remove, &KJob::result, this, [this, remove, title, itemId = createdItem.id()](KJob *) {
+                    if (remove->error()) {
+                        Diagnostics::error(QStringLiteral("Undoing the creation of \"%1\" (item %2) failed: %3").arg(title).arg(itemId).arg(remove->errorString()));
+                        Q_EMIT failed(title, remove->errorString());
+                        return;
+                    }
+                    Q_EMIT undone(title);
+                });
+            },
+            title);
+        Q_EMIT created(title, local, hasTime);
+    });
 }
 
 void TaskActions::edit(const QString &title, const QDateTime &end, const QString &newTitle, const QDateTime &newStart, bool allDay, qint64 calendarId)
@@ -379,6 +595,7 @@ QVariantMap buildDetails(const KCalendarCore::Incidence::Ptr &incidence, qint64 
 
     const auto organizer = incidence->organizer();
     d[QStringLiteral("organizer")] = organizer.name().isEmpty() ? organizer.email() : organizer.name();
+    d[QStringLiteral("organizerEmail")] = organizer.email();
     QVariantList attendees;
     const auto list = incidence->attendees();
     for (const auto &a : list) {
@@ -397,13 +614,19 @@ QVariantMap buildDetails(const KCalendarCore::Incidence::Ptr &incidence, qint64 
     }
     d[QStringLiteral("reminderMinutes")] = minutes;
 
-    const auto link = MeetingLinks::find({incidence->location(),
-                                          incidence->nonKDECustomProperty("X-GOOGLE-CONFERENCE"),
-                                          incidence->nonKDECustomProperty("X-MICROSOFT-SKYPETEAMSMEETINGURL"),
-                                          incidence->url().toString(),
-                                          incidence->description()});
-    d[QStringLiteral("joinUrl")] = link.url;
-    d[QStringLiteral("joinService")] = link.service;
+    const EntryText::Text text = EntryText::fromIncidence(incidence);
+    d[QStringLiteral("joinUrl")] = text.joinUrl;
+    d[QStringLiteral("joinService")] = text.joinService;
+    d[QStringLiteral("phoneUrl")] = text.phoneUrl;
+    d[QStringLiteral("titleHtml")] = text.titleHtml;
+    d[QStringLiteral("locationHtml")] = text.locationHtml;
+    d[QStringLiteral("descriptionHtml")] = text.descriptionHtml;
+    d[QStringLiteral("descriptionEdit")] = text.descriptionEdit;
+    d[QStringLiteral("descriptionIsJoinLink")] = text.descriptionIsJoinLink;
+    d[QStringLiteral("linkHtml")] = text.linkHtml;
+    d[QStringLiteral("attachments")] = text.attachments;
+    qCDebug(PIMEVENTSPLUGIN_LOG) << "Details of" << incidence->uid() << "in calendar" << calendarId << "join" << (text.joinService.isEmpty() ? QStringLiteral("none") : text.joinService)
+                                 << "rich description" << incidence->descriptionIsRich() << "attachments" << text.attachments.size();
     return d;
 }
 

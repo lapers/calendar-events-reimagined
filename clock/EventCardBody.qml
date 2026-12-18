@@ -20,6 +20,26 @@ id: body
 // The EventCard (or, for screenshots, anything with the same properties).
 required property var card
 
+    // The time is changed right here (round six): a click on it in the header
+    // opens the editor; a recurring entry then asks "only this one / all".
+    property bool editingTime: false
+    property var pendingTimes: null
+    readonly property bool canEditTime: card.entry !== null && card.view.taskActions !== null && card.view.kindOf(card.entry) !== 0
+    Connections {
+        target: body.card
+        function onEntryChanged() {
+            body.editingTime = false;
+            body.pendingTimes = null;
+        }
+    }
+    function saveTimes(value, scope) {
+        const ev = card.entry;
+        card.view.act(() => card.view.taskActions.updateField(ev.title, ev.endDateTime, ev.startDateTime, "times", value, scope));
+        editingTime = false;
+        pendingTimes = null;
+        card.close();
+    }
+
     spacing: 0
 
     // Header in the colour of the calendar.
@@ -37,34 +57,127 @@ required property var card
 
             PlasmaComponents.Label {
                 Layout.fillWidth: true
-                text: body.card.entry ? body.card.entry.title : ""
+                // A title with a link in it gets the link clickable.
+                readonly property bool linked: body.card.details !== null && body.card.details.titleHtml !== undefined && body.card.details.titleHtml !== ""
+                text: linked ? body.card.details.titleHtml : body.card.entry ? body.card.entry.title : ""
                 font.pixelSize: Kirigami.Theme.defaultFont.pixelSize * 1.2
                 font.weight: Font.DemiBold
                 font.strikeout: body.card.entry !== null && body.card.view.isDimmed(body.card.entry)
                 color: body.card.view.textOnFill(body.card.headerColor)
+                linkColor: color
                 wrapMode: Text.Wrap
-                textFormat: Text.PlainText
+                textFormat: linked ? Text.StyledText : Text.PlainText
+                onLinkActivated: link => Qt.openUrlExternally(link)
+                HoverHandler {
+                    cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                }
             }
+            // When: a click changes the time on the card.
             PlasmaComponents.Label {
+                id: whenLabel
                 Layout.fillWidth: true
-                text: body.card.entry ? body.card.view.whenText(body.card.entry, body.card.day) : ""
+                text: (body.card.entry ? body.card.view.whenText(body.card.entry, body.card.day) : "") + (body.canEditTime ? "  ✎" : "")
                 color: body.card.view.textOnFill(body.card.headerColor)
+                font.underline: body.canEditTime && (whenArea.containsMouse || whenArea.activeFocus)
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
+                Accessible.role: body.canEditTime ? Accessible.Button : Accessible.StaticText
+                Accessible.name: body.canEditTime ? i18nc("@action:button", "Change time: %1", text) : text
+                MouseArea {
+                    id: whenArea
+                    anchors.fill: parent
+                    enabled: body.canEditTime
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    activeFocusOnTab: body.canEditTime
+                    onClicked: body.editingTime = !body.editingTime
+                    Keys.onSpacePressed: body.editingTime = !body.editingTime
+                    Keys.onReturnPressed: body.editingTime = !body.editingTime
+                }
+                PlasmaComponents.ToolTip.text: i18nc("@info:tooltip", "Change the time")
+                PlasmaComponents.ToolTip.visible: whenArea.containsMouse && !body.editingTime
+                PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
         }
     }
 
-    ColumnLayout {
+    // The middle scrolls when the card is taller than the popup; the header
+    // and the actions stay.
+    QQC2.ScrollView {
+        id: middle
         Layout.fillWidth: true
-        Layout.margins: Kirigami.Units.largeSpacing
+        Layout.fillHeight: true
+        Layout.preferredHeight: middleColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
+        Layout.minimumHeight: Math.min(Layout.preferredHeight, Kirigami.Units.gridUnit * 4)
+        contentWidth: availableWidth
+        QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+
+    ColumnLayout {
+        id: middleColumn
+        width: middle.availableWidth - Kirigami.Units.largeSpacing * 2
+        x: Kirigami.Units.largeSpacing
+        y: Kirigami.Units.largeSpacing
         spacing: Kirigami.Units.mediumSpacing
 
+        // The time editor, then for a recurring entry which ones to change.
+        Loader {
+            Layout.fillWidth: true
+            active: body.editingTime && body.pendingTimes === null
+            visible: active
+            sourceComponent: TimeEditor {
+                view: body.card.view
+                entry: body.card.entry
+                Component.onCompleted: focusFirst()
+                onAccepted: value => {
+                    if (body.card.recurring) {
+                        body.pendingTimes = value;
+                    } else {
+                        body.saveTimes(value, "all");
+                    }
+                }
+                onCancelled: body.editingTime = false
+            }
+        }
+        Flow {
+            Layout.fillWidth: true
+            visible: body.pendingTimes !== null
+            spacing: Kirigami.Units.smallSpacing
+
+            PlasmaComponents.Label {
+                height: onlyThis.height
+                verticalAlignment: Text.AlignVCenter
+                text: i18nc("@info", "This repeats. Change:")
+                font.weight: Font.DemiBold
+            }
+            // The safer choice first, with the focus: Enter changes only this one.
+            PlasmaComponents.Button {
+                id: onlyThis
+                text: body.card.entry ? i18nc("@action:button %1 is a date", "Only %1", body.card.view.formatShortDate(body.card.entry.startDateTime)) : ""
+                onVisibleChanged: if (visible) forceActiveFocus()
+                onClicked: body.saveTimes(body.pendingTimes, "occurrence")
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+            }
+            PlasmaComponents.Button {
+                text: i18nc("@action:button", "All of them")
+                onClicked: body.saveTimes(body.pendingTimes, "all")
+            }
+            PlasmaComponents.ToolButton {
+                text: i18nc("@action:button", "Cancel")
+                onClicked: {
+                    body.pendingTimes = null;
+                    body.editingTime = false;
+                }
+            }
+        }
+
+        // Keeps the height of a short card while the details load.
         PlasmaComponents.Label {
             Layout.fillWidth: true
+            Layout.preferredHeight: Kirigami.Units.gridUnit * 3
             visible: body.card.details === null
             text: i18nc("@info", "Loading…")
-            opacity: 0.7
+            color: body.card.view.mutedTextColor
         }
 
         // Repeat rule and calendar.
@@ -84,7 +197,7 @@ required property var card
                 Layout.fillWidth: true
                 text: body.card.details ? body.card.details.repeat : ""
                 wrapMode: Text.Wrap
-                opacity: 0.8
+                color: body.card.view.mutedTextColor
                 textFormat: Text.PlainText
             }
             Rectangle {
@@ -97,7 +210,7 @@ required property var card
                 Layout.fillWidth: !body.card.recurring
                 text: body.card.details && body.card.details.calendarName ? body.card.details.calendarName : ""
                 elide: Text.ElideRight
-                opacity: 0.8
+                color: body.card.view.mutedTextColor
                 textFormat: Text.PlainText
             }
         }
@@ -106,22 +219,29 @@ required property var card
         RowLayout {
             visible: body.card.details !== null && body.card.details.joinUrl !== ""
             spacing: Kirigami.Units.largeSpacing
+            readonly property var countdown: body.card.entry ? body.card.view.startsIn(body.card.entry) : ({ text: "", urgent: false, ended: false })
 
-            PlasmaComponents.Button {
-                icon.name: "call-start"
-                text: body.card.details ? i18nc("@action:button %1 is a service like Microsoft Teams", "Join %1", body.card.details.joinService) : ""
-                highlighted: true
-                onClicked: {
-                    Qt.openUrlExternally(body.card.details.joinUrl);
-                    body.card.close();
-                }
+            JoinButton {
+                service: body.card.details ? body.card.details.joinService : ""
+                url: body.card.details ? body.card.details.joinUrl : ""
+                primary: parent.countdown.ended !== true
+                onClicked: body.card.close()
             }
             PlasmaComponents.Label {
-                readonly property var countdown: body.card.entry ? body.card.view.startsIn(body.card.entry) : ({ text: "", urgent: false })
+                readonly property var countdown: parent.countdown
                 text: countdown.text
                 color: countdown.urgent ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                 font.weight: countdown.urgent ? Font.DemiBold : Font.Normal
                 textFormat: Text.PlainText
+            }
+            PlasmaComponents.ToolButton {
+                visible: body.card.details !== null && !!body.card.details.phoneUrl
+                text: i18nc("@action:button", "By phone")
+                icon.name: "call-start-symbolic"
+                onClicked: Qt.openUrlExternally(body.card.details.phoneUrl)
+                PlasmaComponents.ToolTip.text: i18nc("@info:tooltip", "Phone numbers and PIN to join by phone")
+                PlasmaComponents.ToolTip.visible: hovered
+                PlasmaComponents.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
         }
 
@@ -138,12 +258,17 @@ required property var card
             }
             PlasmaComponents.Label {
                 Layout.fillWidth: true
-                text: body.card.details ? body.card.view.linkify(body.card.details.location) : ""
+                text: body.card.details ? body.card.details.locationHtml : ""
                 textFormat: Text.StyledText
                 wrapMode: Text.Wrap
                 onLinkActivated: link => Qt.openUrlExternally(link)
+                HoverHandler {
+                    cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                }
             }
             PlasmaComponents.ToolButton {
+                // A link is not a place on a map.
+                visible: body.card.details !== null && !/^\s*(https?:\/\/|www\.)/i.test(body.card.details.location)
                 text: i18nc("@action:button", "Map")
                 icon.name: "map-flat"
                 onClicked: Qt.openUrlExternally("https://www.openstreetmap.org/search?query=" + encodeURIComponent(body.card.details.location))
@@ -152,58 +277,45 @@ required property var card
 
         // Description.
         PlasmaComponents.Label {
+            id: descriptionLabel
             Layout.fillWidth: true
-            visible: body.card.details !== null && body.card.details.description !== ""
-            text: body.card.details ? body.card.view.linkify(body.card.details.description) : ""
+            visible: body.card.details !== null && body.card.details.descriptionHtml !== "" && !body.card.details.descriptionIsJoinLink
+            text: body.card.details ? body.card.details.descriptionHtml : ""
             textFormat: Text.StyledText
             wrapMode: Text.Wrap
             maximumLineCount: 6
             elide: Text.ElideRight
             opacity: 0.9
             onLinkActivated: link => Qt.openUrlExternally(link)
+            HoverHandler {
+                cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+            }
+        }
+
+        // A long description continues in the day list.
+        PlasmaComponents.ToolButton {
+            visible: descriptionLabel.visible && descriptionLabel.truncated
+            text: i18nc("@action:button show the whole description", "Show all")
+            icon.name: "go-down"
+            onClicked: {
+                body.card.view.editEntry(body.card.entry, body.card.day);
+                body.card.close();
+            }
+        }
+
+        // The entry's own link and attachments.
+        EntryLinks {
+            Layout.fillWidth: true
+            info: body.card.details
         }
 
         // People.
-        Flow {
+        AttendeeChips {
             Layout.fillWidth: true
             visible: body.card.details !== null && body.card.details.attendees.length > 0
-            spacing: Kirigami.Units.smallSpacing
-
-            Repeater {
-                model: body.card.details ? body.card.details.attendees : []
-
-                delegate: Rectangle {
-                    id: chip
-                    required property var modelData
-                    implicitWidth: personRow.implicitWidth + Kirigami.Units.largeSpacing
-                    implicitHeight: personRow.implicitHeight + 4
-                    radius: height / 2
-                    // A soft fill instead of an outline: the names are what matters.
-                    color: Kirigami.ColorUtils.tintWithAlpha(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.08)
-
-                    RowLayout {
-                        id: personRow
-                        anchors.centerIn: parent
-                        spacing: Kirigami.Units.smallSpacing
-                        Rectangle {
-                            implicitWidth: Kirigami.Units.smallSpacing * 2
-                            implicitHeight: implicitWidth
-                            radius: width / 2
-                            color: body.card.view.answerColor(chip.modelData.status)
-                        }
-                        PlasmaComponents.Label {
-                            text: chip.modelData.name
-                            font: Kirigami.Theme.smallFont
-                            textFormat: Text.PlainText
-                        }
-                    }
-                    PlasmaComponents.ToolTip.text: modelData.email + " · " + body.card.view.answerText(modelData.status)
-                    PlasmaComponents.ToolTip.visible: chipHover.hovered
-                    HoverHandler {
-                        id: chipHover
-                    }
-                }
-            }
+            view: body.card.view
+            attendees: body.card.details ? body.card.details.attendees : []
+            organizerEmail: body.card.details && body.card.details.organizerEmail ? body.card.details.organizerEmail : ""
         }
 
         // Reminders.
@@ -221,14 +333,22 @@ required property var card
                 Layout.fillWidth: true
                 text: body.card.details ? body.card.details.reminderMinutes.map(m => body.card.view.reminderText(m)).join(" · ") : ""
                 wrapMode: Text.Wrap
-                opacity: 0.8
+                color: body.card.view.mutedTextColor
                 textFormat: Text.PlainText
             }
         }
 
-        Kirigami.Separator {
-            Layout.fillWidth: true
-        }
+    }
+    }
+
+    Kirigami.Separator {
+        Layout.fillWidth: true
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        Layout.margins: Kirigami.Units.largeSpacing
+        Layout.topMargin: Kirigami.Units.smallSpacing
 
         // Actions.
         Flow {
@@ -239,7 +359,7 @@ required property var card
                 text: i18nc("@action:button", "Edit…")
                 icon.name: "document-edit"
                 onClicked: {
-                    body.card.view.editEntry(body.card.entry, body.card.day);
+                    body.card.view.editEntry(body.card.entry, body.card.day, true);
                     body.card.close();
                 }
             }

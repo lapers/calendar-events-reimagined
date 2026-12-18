@@ -73,12 +73,9 @@ void ExceptionTest::testExceptionReplacesOccurrence()
     EventDataVisitor visitor(&source, start, end);
     QVERIFY(visitor.act(source.calendar()->events(start, end)));
 
-    const auto cancelledDay = visitor.results().values(QDate(2026, 12, 8));
-    QCOMPARE(cancelledDay.size(), 1);
-    // The prefix is dropped: the clock strikes the entry through instead.
-    QCOMPARE(cancelledDay.at(0).title(), QStringLiteral("Team sync"));
-    QCOMPARE(cancelledDay.at(0).uid(), QStringLiteral("Akonadi-6687"));
-    QVERIFY(cancelledDay.at(0).isMinor());
+    // The cancelled occurrence is gone: neither the exception nor the
+    // series' own occurrence is shown on that day.
+    QVERIFY(visitor.results().values(QDate(2026, 12, 8)).isEmpty());
 
     const auto normalDay = visitor.results().values(QDate(2026, 12, 1));
     QCOMPARE(normalDay.size(), 1);
@@ -107,9 +104,31 @@ void ExceptionTest::testAllDayExceptionReplacesOccurrence()
     EventDataVisitor visitor(&source, start, end);
     QVERIFY(visitor.act(source.calendar()->events(start, end)));
 
-    const auto cancelledDay = visitor.results().values(QDate(2026, 12, 8));
-    QCOMPARE(cancelledDay.size(), 1);
-    QCOMPARE(cancelledDay.at(0).uid(), QStringLiteral("Akonadi-6687"));
+    QVERIFY(visitor.results().values(QDate(2026, 12, 8)).isEmpty());
+    QCOMPARE(visitor.results().values(QDate(2026, 12, 1)).size(), 1);
+}
+
+void ExceptionTest::testCancelledStatusHidesOccurrenceAndSeries()
+{
+    // The way the fixed Google resource stores a cancelled occurrence:
+    // STATUS:CANCELLED, the series' title, no prefix.
+    FakePimDataSource source;
+    const auto s = addSeriesWithException(source, false);
+    s.exception->setSummary(QStringLiteral("Team sync"));
+    s.exception->setStatus(KCalendarCore::Incidence::StatusCanceled);
+
+    const QDate start(2026, 11, 30);
+    const QDate end(2026, 12, 20);
+    EventDataVisitor visitor(&source, start, end);
+    QVERIFY(visitor.act(source.calendar()->events(start, end)));
+    QVERIFY(visitor.results().values(QDate(2026, 12, 8)).isEmpty());
+    QCOMPARE(visitor.results().values(QDate(2026, 12, 15)).size(), 1);
+
+    // A whole series marked cancelled (no end date) shows nowhere.
+    s.series->setStatus(KCalendarCore::Incidence::StatusCanceled);
+    EventDataVisitor seriesVisitor(&source, start, end);
+    seriesVisitor.act(source.calendar()->events(start, end));
+    QVERIFY(seriesVisitor.results().isEmpty());
 }
 
 void ExceptionTest::testCancelledDetection_data()

@@ -109,8 +109,10 @@ QColor AkonadiPimDataSource::colorForCollection(const Akonadi::Collection &colle
 void AkonadiPimDataSource::publishCalendars() const
 {
     QVariantList list;
+    QVariantList shown;
     const auto collections = mCalendar->collections();
     for (const auto &col : collections) {
+        shown << QVariantMap{{QStringLiteral("id"), col.id()}, {QStringLiteral("resource"), col.resource()}};
         if (!(col.rights() & Akonadi::Collection::CanCreateItem)) {
             continue;
         }
@@ -125,6 +127,7 @@ void AkonadiPimDataSource::publishCalendars() const
     }
     if (qApp) {
         qApp->setProperty(TaskRegistry::calendarsPropertyName(), list);
+        qApp->setProperty(TaskRegistry::shownCollectionsPropertyName(), shown);
     }
 }
 

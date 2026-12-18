@@ -1,0 +1,217 @@
+--- a/resources/google-groupware/calendarhandler.cpp
++++ b/resources/google-groupware/calendarhandler.cpp
+@@ -15,8 +15,13 @@
+ #include <Akonadi/CollectionColorAttribute>
+ #include <Akonadi/CollectionModifyJob>
+ #include <Akonadi/EntityDisplayAttribute>
++#include <Akonadi/ItemFetchJob>
++#include <Akonadi/ItemFetchScope>
+ #include <Akonadi/ItemModifyJob>
+ 
++#include <KConfigGroup>
++#include <KSharedConfig>
++
+ #include <KGAPI/Account>
+ #include <KGAPI/Calendar/Calendar>
+ #include <KGAPI/Calendar/CalendarCreateJob>
+@@ -39,6 +44,32 @@
+ using namespace KGAPI2;
+ using namespace Akonadi;
+ 
++namespace
++{
++// Calendar Events Reimagined fix: calendars read in full once by a version
++// that keeps cancelled occurrences (earlier versions lost them for good).
++const QString fixGroup = QStringLiteral("PimEventsReimagined");
++// Version 2: cancelled occurrences of series that are not stored here are
++// skipped (version 1 stored them as empty entries on 1 January 2000).
++const QString fixKey = QStringLiteral("cancelledOccurrencesKept2");
++
++bool cancelledOccurrencesKept(const QString &calendarId)
++{
++    return KConfigGroup(KSharedConfig::openConfig(), fixGroup).readEntry(fixKey, QStringList()).contains(calendarId);
++}
++
++void markCancelledOccurrencesKept(const QString &calendarId)
++{
++    KConfigGroup group(KSharedConfig::openConfig(), fixGroup);
++    QStringList ids = group.readEntry(fixKey, QStringList());
++    if (!ids.contains(calendarId)) {
++        ids << calendarId;
++        group.writeEntry(fixKey, ids);
++        group.sync();
++    }
++}
++}
++
+ QString CalendarHandler::mimeType()
+ {
+     return KCalendarCore::Event::eventMimeType();
+@@ -121,15 +152,21 @@
+ void CalendarHandler::retrieveItems(const Collection &collection)
+ {
+     qCDebug(GOOGLE_CALENDAR_LOG) << "Retrieving events for calendar" << collection.remoteId();
+-    const QString syncToken = collection.remoteRevision();
++    QString syncToken = collection.remoteRevision();
++    if (!syncToken.isEmpty() && !cancelledOccurrencesKept(collection.remoteId())) {
++        qCInfo(GOOGLE_CALENDAR_LOG) << "Reading calendar" << collection.remoteId()
++                                    << "in full once: earlier versions of this resource lost cancelled occurrences of recurring events";
++        syncToken.clear();
++    }
+     auto job = new EventFetchJob(collection.remoteId(), m_settings->accountPtr(), this);
+     if (!syncToken.isEmpty()) {
+         qCDebug(GOOGLE_CALENDAR_LOG) << "Using sync token" << syncToken;
+         job->setSyncToken(syncToken);
+         job->setFetchDeleted(true);
+     } else {
+-        // No need to fetch deleted items for non-incremental update
+-        job->setFetchDeleted(false);
++        // Cancelled occurrences of recurring events are needed in a full read
++        // too; whole deleted events that come with them are skipped below.
++        job->setFetchDeleted(true);
+         if (!m_settings->eventsSince().isEmpty()) {
+             const QDate date = QDate::fromString(m_settings->eventsSince(), Qt::ISODate);
+             job->setTimeMin(QDateTime(date.startOfDay()).toSecsSinceEpoch());
+@@ -153,7 +190,10 @@
+ 
+     auto fetchJob = qobject_cast<EventFetchJob *>(job);
+     const ObjectsList objects = fetchJob->items();
+-    bool isIncremental = !fetchJob->syncToken().isEmpty();
++    const bool isIncremental = !fetchJob->syncToken().isEmpty() && !collection.remoteRevision().isEmpty()
++        && cancelledOccurrencesKept(collection.remoteId());
++    const QString nextSyncToken = fetchJob->syncToken();
++    Item::List cancelledItems;
+     qCDebug(GOOGLE_CALENDAR_LOG) << "Retrieved" << objects.count() << "events for calendar" << collection.remoteId();
+     changedItems.reserve(objects.count());
+     for (const ObjectPtr &object : objects) {
+@@ -179,7 +219,14 @@
+             }
+         }
+ 
+-        if (event->deleted()) {
++        if (event->deleted() && event->hasRecurrenceId()) {
++            // A cancelled occurrence of a recurring event. Google keeps it as a
++            // cancelled exception "for the lifetime of the parent event"; so do
++            // we. Removing it as an item (there is none) failed and lost it: the
++            // occurrence stayed in the calendar as if planned.
++            qCDebug(GOOGLE_CALENDAR_LOG) << " - cancelled occurrence" << event->uid() << event->recurrenceId();
++            cancelledItems << item;
++        } else if (event->deleted()) {
+             qCDebug(GOOGLE_CALENDAR_LOG) << " - removed" << event->uid();
+             removedItems << item;
+         } else {
+@@ -188,16 +235,105 @@
+         }
+     }
+ 
+-    if (!isIncremental) {
+-        m_iface->itemsRetrieved(changedItems);
+-    } else {
+-        m_iface->itemsRetrievedIncremental(changedItems, removedItems);
+-    }
+-    qCDebug(GOOGLE_CALENDAR_LOG) << "Next sync token:" << fetchJob->syncToken();
+-    collection.setRemoteRevision(fetchJob->syncToken());
+-    new CollectionModifyJob(collection, this);
++    // The cancelled occurrences need what Google leaves out of them (title,
++    // length), taken from the series; and removals are only sent for items
++    // that exist here (an unknown one makes the whole removal fail). Both need
++    // the items stored here: from the cache only, never from this resource.
++    auto local = new ItemFetchJob(collection, this);
++    local->fetchScope().fetchFullPayload(true);
++    local->fetchScope().setCacheOnly(true);
++    connect(local, &ItemFetchJob::result, this, [this, local, collection, changedItems, removedItems, cancelledItems, isIncremental, nextSyncToken]() mutable {
++        Item::List localItems;
++        if (local->error()) {
++            qCWarning(GOOGLE_CALENDAR_LOG) << "Reading the stored events of calendar" << collection.remoteId()
++                                           << "failed, cancelled occurrences may lack their title:" << local->errorString();
++        } else {
++            localItems = local->items();
++        }
++        QHash<QString, Item> localByRemoteId;
++        QHash<QString, KCalendarCore::Event::Ptr> series; // UID -> the recurring event itself
++        for (const Item &item : std::as_const(localItems)) {
++            localByRemoteId.insert(item.remoteId(), item);
++            if (item.hasPayload<KCalendarCore::Event::Ptr>()) {
++                const auto ev = item.payload<KCalendarCore::Event::Ptr>();
++                if (ev && !ev->hasRecurrenceId()) {
++                    series.insert(ev->uid(), ev);
++                }
++            }
++        }
++        for (const Item &item : std::as_const(changedItems)) {
++            const auto ev = item.payload<KCalendarCore::Event::Ptr>();
++            if (ev && !ev->hasRecurrenceId()) {
++                series.insert(ev->uid(), ev);
++            }
++        }
++
++        int skipped = 0;
++        for (Item &item : cancelledItems) {
++            const auto ev = item.payload<KCalendarCore::Event::Ptr>();
++            const auto master = series.value(ev->uid());
++            if (!master) {
++                // Nothing here to cancel (the series is older than "events since",
++                // or gone): an entry of its own would only show up empty.
++                qCDebug(GOOGLE_CALENDAR_LOG) << " - cancelled occurrence of a series not stored here, skipped:" << item.remoteId();
++                ++skipped;
++                continue;
++            }
++            // Google leaves the time out of a cancelled occurrence (libkgapi then
++            // gives 1 January 2000): it is the occurrence's original start.
++            ev->setDtStart(ev->recurrenceId());
++            {
++                if (ev->summary().isEmpty()) {
++                    ev->setSummary(master->summary());
++                }
++                if (ev->location().isEmpty()) {
++                    ev->setLocation(master->location());
++                }
++                ev->setAllDay(master->allDay());
++                ev->setDtEnd(ev->dtStart().addSecs(master->dtStart().secsTo(master->dtEnd())));
++            }
++            ev->setStatus(KCalendarCore::Incidence::StatusCanceled);
++            item.setPayload<KCalendarCore::Event::Ptr>(ev);
++            changedItems << item;
++        }
+ 
+-    emitReadyStatus();
++        Item::List removals;
++        for (const Item &item : std::as_const(removedItems)) {
++            const auto it = localByRemoteId.constFind(item.remoteId());
++            if (it == localByRemoteId.cend()) {
++                qCDebug(GOOGLE_CALENDAR_LOG) << " - not stored here, nothing to remove:" << item.remoteId();
++                continue;
++            }
++            removals << *it;
++            // A removed series takes its stored exceptions with it.
++            if (it->hasPayload<KCalendarCore::Event::Ptr>()) {
++                const auto ev = it->payload<KCalendarCore::Event::Ptr>();
++                if (ev && !ev->hasRecurrenceId()) {
++                    for (const Item &other : std::as_const(localItems)) {
++                        if (other.id() != it->id() && other.hasPayload<KCalendarCore::Event::Ptr>()
++                            && other.payload<KCalendarCore::Event::Ptr>()->uid() == ev->uid()) {
++                            removals << other;
++                        }
++                    }
++                }
++            }
++        }
++
++        qCInfo(GOOGLE_CALENDAR_LOG) << "Calendar" << collection.remoteId() << (isIncremental ? "changes:" : "read in full:") << changedItems.count()
++                                    << "changed," << cancelledItems.count() - skipped << "cancelled occurrences (" << skipped << "of series not stored here skipped),"
++                                    << removals.count() << "removed";
++        if (!isIncremental) {
++            m_iface->itemsRetrieved(changedItems);
++            markCancelledOccurrencesKept(collection.remoteId());
++        } else {
++            m_iface->itemsRetrievedIncremental(changedItems, removals);
++        }
++        qCDebug(GOOGLE_CALENDAR_LOG) << "Next sync token:" << nextSyncToken;
++        collection.setRemoteRevision(nextSyncToken);
++        new CollectionModifyJob(collection, this);
++
++        emitReadyStatus();
++    });
+ }
+ 
+ namespace

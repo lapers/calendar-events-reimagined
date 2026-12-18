@@ -84,4 +84,11 @@ inline const char *calendarsPropertyName()
 {
     return "PIMEventsReimaginedCalendars";
 }
+
+/// qApp property: every calendar the clock shows, as {id, resource}; the popup
+/// asks Akonadi to sync them when it opens (AccountWatch::refreshCalendars).
+inline const char *shownCollectionsPropertyName()
+{
+    return "PIMEventsReimaginedShownCollections";
+}
 }

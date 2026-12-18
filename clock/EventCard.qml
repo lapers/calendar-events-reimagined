@@ -30,6 +30,8 @@ QQC2.Popup {
     readonly property color headerColor: entry && entry.eventColor ? entry.eventColor : Kirigami.Theme.highlightColor
 
     width: Math.min(Kirigami.Units.gridUnit * 22, parent ? parent.width - Kirigami.Units.largeSpacing * 2 : 400)
+    // Never taller than the popup: the middle of the card scrolls.
+    height: Math.min(implicitHeight, parent ? parent.height - Kirigami.Units.smallSpacing * 2 : implicitHeight)
     padding: 0
     focus: true
     closePolicy: QQC2.Popup.CloseOnEscape | QQC2.Popup.CloseOnPressOutside
@@ -46,7 +48,8 @@ QQC2.Popup {
         placeAboveY = above.y - 2;
         y = placeBelowY;
         view.taskActions.requestDetails(ev.title, ev.endDateTime);
-        // Open at once if the details come quickly, else after a moment with what is known.
+        // Open when the details are there (usually at once), so the card
+        // appears at its final size; after 600 ms with what is known.
         openTimer.restart();
     }
 
@@ -66,7 +69,7 @@ QQC2.Popup {
 
     Timer {
         id: openTimer
-        interval: 150
+        interval: 600
         onTriggered: card.open()
     }
 

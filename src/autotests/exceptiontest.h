@@ -16,6 +16,7 @@ private Q_SLOTS:
     void initTestCase();
     void testExceptionReplacesOccurrence();
     void testAllDayExceptionReplacesOccurrence();
+    void testCancelledStatusHidesOccurrenceAndSeries();
     void testCancelledDetection_data();
     void testCancelledDetection();
 };

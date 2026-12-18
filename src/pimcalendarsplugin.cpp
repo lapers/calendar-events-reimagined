@@ -8,6 +8,7 @@
 #include <QQmlEngine>
 #include <QQmlExtensionPlugin>
 
+#include "accountwatch.h"
 #include "pimcalendarsmodel.h"
 #include "taskactions.h"
 
@@ -21,6 +22,7 @@ public:
     {
         qmlRegisterType<PimCalendarsModel>(uri, 1, 0, "PimCalendarsModel");
         qmlRegisterType<TaskActions>(uri, 1, 0, "TaskActions");
+        qmlRegisterType<AccountWatch>(uri, 1, 0, "AccountWatch");
     }
 };
 
